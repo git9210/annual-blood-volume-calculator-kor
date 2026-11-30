@@ -18,9 +18,9 @@ const server=createServer(async(req,res)=>{
     let body=await readFile(path);
     if(name==='app.mjs'){
       // Count calls without changing the calculation engine or shipping test hooks.
-      const imports='assess,simulate,simulateChoices,earliestWithoutPlans';
+      const imports='assess,simulate,simulateChoices,';
       assert.ok(body.includes(imports),'engine imports changed; verify picker test instrumentation');
-      body=body.toString().replace(imports,'assess,simulate,simulateChoices as originalChoices,earliestWithoutPlans')
+      body=body.toString().replace(imports,'assess,simulate,simulateChoices as originalChoices,')
         .replace("const ONBOARDING_KEY=","const simulateChoices=(...args)=>{window.__qa.calculations++;return originalChoices(...args);};\nconst ONBOARDING_KEY=")
         .replace('function render(){','function render(){window.__qa.renders++;')
         +'\nwindow.__selectTestDate=date=>{selected=date;moveCalendar(date);render()};'

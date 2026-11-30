@@ -84,9 +84,9 @@ public final class ReleaseSmokeTest extends Instrumentation {
         js(web, "document.querySelector('[data-action=calendar-date]').click()");
         expectJs(web, "document.querySelector('#calendar-picker-apply')");
         js(web, "document.querySelector('[data-action=calendar-picker-part][data-part=year]').click();"
-            + "document.querySelector('[data-action=calendar-picker-value][data-value=2025]').click();"
+            + "document.querySelector('[data-action=calendar-picker-value][data-value=\"2025\"]').click();"
             + "document.querySelector('[data-action=calendar-picker-part][data-part=month]').click();"
-            + "document.querySelector('[data-action=calendar-picker-value][data-value=12]').click();"
+            + "document.querySelector('[data-action=calendar-picker-value][data-value=\"12\"]').click();"
             + "document.querySelector('#calendar-picker-apply').click()");
         expectJs(web, "document.querySelector('[data-calendar-date=\"2025-12-11\"]') && !document.querySelector('dialog[open]')");
     }
