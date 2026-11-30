@@ -1,5 +1,5 @@
 import {TYPES,DEFAULT_RULES,clone,validDate,today,addDays,shiftYear,weekday,stats,usedInWindow,amount,assess,simulate,simulateChoices,createSimulationCache,earliestWithoutPlans,releaseDate,inspectPlan,parseLines,migrateLegacyTypes,availabilityForDate,activeRestrictions,validateRestrictions,normalizeRestrictionReason,daysBetween,RESTRICTION_MAX_DAYS,donationHistorySummary} from './engine.mjs';
-import {calendarWindow,calendarPartRange,calendarPartValue,calendarWithParts} from './calendar-view.mjs';
+import {calendarWindow,MIN_CALENDAR_DATE,MAX_CALENDAR_DATE} from './calendar-view.mjs';
 import {createHolidayStore} from './holidays.mjs';
 import {reviewCertificate,mergeCertificate} from './certificate-import.mjs';
 import {createProtectedStorage} from './secure-storage.mjs';
@@ -54,7 +54,7 @@ const SECTION_SETTINGS=Object.fromEntries([
 const validSort=value=>value==='oldest'||value==='newest';
 const listSortOf=(key,data=demoMode?realState:state)=>validSort(data?.listSort?.[key])?data.listSort[key]:LIST_SORT_DEFAULTS[key];
 const fresh=()=>({version:1,rules:clone(DEFAULT_RULES),records:[],plans:[],complete:false,appliedImports:[]});
-const validAnchorDate=date=>validDate(date)&&date>='1900-01-01'&&date<='2199-12-31';
+const validAnchorDate=date=>validDate(date)&&date>=MIN_CALENDAR_DATE&&date<=MAX_CALENDAR_DATE;
 const anchorModes=['last','today','custom'];
 const fmt=(s,year=false)=>{if(!s)return '—';const [y,m,d]=s.split('-');return `${year?y+'. ':''}${Number(m)}. ${Number(d)}.`;};
 const full=s=>s?`${fmt(s,true)} ${'일월화수목금토'[weekday(s)]}요일`:'—';
@@ -118,7 +118,6 @@ let selected=today(),calendarMonth=today().slice(0,7),recordFilter='all';
 const RECORDS_PER_PAGE=5;
 let recordPageIndex=0,holidayConsentId=null;
 let calendarAnchor=today(),dayPopup=null,restrictionEditor=null,recordStatistics=null,pendingRules=null,pendingEventChange=null;
-let calendarPicker=null,calendarPickerMode='scroll',calendarPickerFrame=null;
 let screenEditor=null,layoutDrag=null,layoutPrompt=null,restrictionArchiveOpen=false;
 let milestoneDialogPage=null;
 let backupTask=0,nextDatesCache=null;
@@ -317,6 +316,7 @@ function incompleteNotice(){return state.complete?'':`<div class="notice warning
 function anchorDate(){return today();}
 function render(){
   applyTheme();
+  app.setAttribute?.('data-screen',page);
   layoutDrag?.destroy();layoutDrag=null;
   const calendarScrollLeft=$('.calendar-scroll')?.scrollLeft||0;
   if(demoMode)for(const id of sectionIds){const section=$('#'+id);if(section)sectionOpen.set(id,section.open);}
@@ -662,117 +662,6 @@ function openPlanDeletion(all=false,id=null,returnDay=null){
   openEventConfirmation({kind:'plan-delete',before:clone(targets),returnDay},id?'이 계획을 삭제할까요?':all?'전체 계획을 삭제할까요?':'선택한 계획을 삭제할까요?',`${targets.length}건의 헌혈 계획이 삭제됩니다.`,
     `<div class="table-preview">${targets.map(e=>`<div class="list-row"><strong style="font-size:12px">${full(e.date)}</strong>${typeLabel(e.type)}</div>`).join('')}</div><p class="settings-note">실제 헌혈 기록은 유지됩니다. 삭제 직후 화면 아래의 ‘되돌리기’를 누르면 복원할 수 있습니다.</p>`,`${targets.length}건 삭제`);
 }
-function clearCalendarPicker(){
-  if(calendarPickerFrame!==null)cancelAnimationFrame(calendarPickerFrame);
-  calendarPickerFrame=null;calendarPicker=null;dialog.classList.remove('calendar-picker-dialog');
-}
-function openCalendarPicker(){
-  if(page!=='planner'||screenEditor)return;
-  const year=Number(calendarAnchor.slice(0,4)),month=Number(calendarAnchor.slice(5,7));
-  openDialog('<span id="calendar-picker-title" class="sr-only">달력 날짜 선택</span><span class="calendar-picker-parts" role="group" aria-label="연도 또는 월 선택"><button type="button" data-action="calendar-picker-part" data-part="month" aria-pressed="true" aria-controls="calendar-picker-panel">월</button><span aria-hidden="true">/</span><button type="button" data-action="calendar-picker-part" data-part="year" aria-pressed="false" aria-controls="calendar-picker-panel">연도</button><span class="calendar-picker-select-label" aria-hidden="true">선택</span></span>','',`<div class="calendar-picker-modes" role="group" aria-label="선택 방법">${[['scroll','스크롤'],['wheel','룰렛'],['number','숫자 입력']].map(([mode,text])=>`<button type="button" data-action="calendar-picker-mode" data-mode="${mode}" aria-pressed="false" aria-controls="calendar-picker-panel">${text}</button>`).join('')}</div><form id="calendar-picker-form" novalidate><div id="calendar-picker-panel"></div><p id="calendar-picker-preview" class="calendar-picker-preview" role="status" aria-live="polite" aria-atomic="true"></p><p id="calendar-picker-error" class="form-feedback error" role="alert" hidden></p><div class="card-foot"><button type="button" class="secondary" data-action="close-dialog">취소</button><button type="submit" id="calendar-picker-apply" class="primary">적용</button></div></form>`);
-  // Every new dialog starts on month; year and month are one unsaved draft.
-  calendarPicker={part:'month',value:month,year,month,anchor:calendarAnchor,mode:calendarPickerMode};
-  dialog.classList.add('calendar-picker-dialog');dialog.setAttribute('aria-labelledby','calendar-picker-title');
-  $('#calendar-picker-form').onsubmit=event=>{event.preventDefault();applyCalendarPicker();};
-  renderCalendarPickerMode();
-}
-function updateCalendarPickerPreview(){
-  if(!calendarPicker||!dialog.open)return;
-  const {year,month}=calendarPicker,preview=$('#calendar-picker-preview');
-  const text=`${year}년 ${month}월로 이동`;
-  if(preview.textContent!==text)preview.textContent=text;
-}
-function setCalendarPickerValue(value,moveWheel=false){
-  const picker=calendarPicker;if(!picker||!dialog.open)return;
-  const parsed=calendarPartValue(picker.part,value);if(parsed===null)return;
-  const previous=picker.value;picker.value=parsed;picker[picker.part]=parsed;
-  const panel=$('#calendar-picker-panel');
-  if(picker.mode==='scroll'){
-    for(const [v,active] of [[previous,false],[parsed,true]]){
-      const button=panel.querySelector(`[data-value="${v}"]`);
-      button?.setAttribute('aria-pressed',String(active));button?.classList.toggle('is-selected',active);
-    }
-  }else if(picker.mode==='wheel'){
-    const wheel=$('#calendar-picker-wheel'),{min,unit}=calendarPartRange(picker.part);
-    wheel.setAttribute('aria-valuenow',String(parsed));wheel.setAttribute('aria-valuetext',parsed+unit);
-    for(const [v,active] of [[previous,false],[parsed,true]])panel.querySelector(`[data-value="${v}"]`)?.classList.toggle('is-selected',active);
-    if(moveWheel)wheel.scrollTop=(parsed-min)*48;
-  }
-  $('#calendar-picker-error').hidden=true;updateCalendarPickerPreview();
-}
-function syncCalendarPickerWheel(){
-  if(calendarPicker?.mode!=='wheel'||!dialog.open)return;
-  const wheel=$('#calendar-picker-wheel'),{min,max}=calendarPartRange(calendarPicker.part);
-  if(wheel){const value=Math.max(min,Math.min(max,min+Math.round(wheel.scrollTop/48)));if(value!==calendarPicker.value)setCalendarPickerValue(value);}
-}
-function readCalendarPickerDraft(){
-  const picker=calendarPicker;if(!picker||!dialog.open)return false;
-  if(picker.mode==='number'){
-    const input=$('#calendar-picker-number'),parsed=calendarPartValue(picker.part,input.value);
-    if(parsed===null){
-      const {min,max,unit}=calendarPartRange(picker.part),error=$('#calendar-picker-error');
-      error.textContent=`${min}–${max}${unit} 사이의 정수를 입력해 주세요.`;error.hidden=false;input.setAttribute('aria-invalid','true');input.focus({preventScroll:true});return false;
-    }
-    picker.value=parsed;picker[picker.part]=parsed;
-  }else syncCalendarPickerWheel();
-  return true;
-}
-function setCalendarPickerPart(part){
-  if(!calendarPicker||!dialog.open||!['year','month'].includes(part)||calendarPicker.part===part||!readCalendarPickerDraft())return;
-  calendarPicker.part=part;calendarPicker.value=calendarPicker[part];renderCalendarPickerMode();
-}
-function renderCalendarPickerMode(){
-  const picker=calendarPicker;if(!picker||!dialog.open)return;
-  if(calendarPickerFrame!==null)cancelAnimationFrame(calendarPickerFrame);calendarPickerFrame=null;
-  const {part,value,mode}=picker,{min,max,unit,label}=calendarPartRange(part),panel=$('#calendar-picker-panel');
-  dialog.querySelectorAll('[data-action="calendar-picker-part"]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.part===part)));
-  dialog.querySelectorAll('[data-action="calendar-picker-mode"]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.mode===mode)));
-  $('#calendar-picker-error').hidden=true;
-  if(mode==='scroll'){
-    panel.innerHTML=`<p id="calendar-picker-help" class="calendar-picker-help">위아래로 스크롤한 뒤 ${label==='연도'?'연도를':'월을'} 눌러 주세요.</p><div class="calendar-picker-list" role="group" aria-label="${label} 목록" tabindex="0">${Array.from({length:max-min+1},(_,i)=>i+min).map(number=>`<button type="button" class="calendar-picker-option${number===value?' is-selected':''}" data-action="calendar-picker-value" data-value="${number}" aria-pressed="${number===value}">${number}${unit}</button>`).join('')}</div>`;
-    const list=panel.querySelector('.calendar-picker-list'),chosen=list.querySelector('.is-selected');
-    list.scrollTop=chosen.offsetTop-(list.clientHeight-chosen.offsetHeight)/2;
-    chosen.focus({preventScroll:true});
-  }else if(mode==='wheel'){
-    panel.innerHTML=`<p id="calendar-picker-help" class="calendar-picker-help">위아래로 돌려 가운데에 맞춰 주세요.</p><div class="calendar-picker-wheel-frame"><div class="calendar-picker-wheel-marker" aria-hidden="true"></div><div id="calendar-picker-wheel" class="calendar-picker-wheel" role="spinbutton" tabindex="0" aria-label="${label} 룰렛" aria-describedby="calendar-picker-help" aria-valuemin="${min}" aria-valuemax="${max}" aria-valuenow="${value}" aria-valuetext="${value}${unit}">${Array.from({length:max-min+1},(_,i)=>i+min).map(number=>`<div class="calendar-picker-wheel-row${number===value?' is-selected':''}" data-action="calendar-picker-value" data-value="${number}" aria-hidden="true">${number}${unit}</div>`).join('')}</div></div>`;
-    const wheel=$('#calendar-picker-wheel');wheel.scrollTop=(value-min)*48;
-    wheel.addEventListener('scroll',()=>{
-      if(calendarPicker!==picker||picker.part!==part||picker.mode!=='wheel'||calendarPickerFrame!==null)return;
-      calendarPickerFrame=requestAnimationFrame(()=>{calendarPickerFrame=null;if(calendarPicker===picker&&picker.part===part&&picker.mode==='wheel')syncCalendarPickerWheel();});
-    },{passive:true});
-    wheel.addEventListener('keydown',event=>{
-      const current=min+Math.round(wheel.scrollTop/48),step=part==='year'?10:3;
-      const values={ArrowUp:current-1,ArrowDown:current+1,PageUp:current-step,PageDown:current+step,Home:min,End:max};
-      if(!Object.hasOwn(values,event.key))return;
-      event.preventDefault();setCalendarPickerValue(Math.max(min,Math.min(max,values[event.key])),true);
-    });
-    wheel.focus({preventScroll:true});
-  }else{
-    panel.innerHTML=`<label class="calendar-picker-number-label" for="calendar-picker-number">${label} 직접 입력<input id="calendar-picker-number" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="${part==='year'?4:2}" autocomplete="off" enterkeyhint="done" value="${value}" aria-describedby="calendar-picker-help calendar-picker-error"></label><p id="calendar-picker-help" class="calendar-picker-help">${min}–${max}${unit} 사이의 숫자를 입력해 주세요.</p>`;
-    const input=$('#calendar-picker-number');
-    input.addEventListener('input',()=>{
-      const parsed=calendarPartValue(part,input.value);
-      if(parsed===null){$('#calendar-picker-preview').textContent='입력한 숫자를 확인해 주세요.';return;}
-      input.removeAttribute('aria-invalid');setCalendarPickerValue(parsed);
-    });
-    input.focus({preventScroll:true});input.select();
-  }
-  updateCalendarPickerPreview();
-}
-function setCalendarPickerMode(mode){
-  if(!calendarPicker||!dialog.open||!['scroll','wheel','number'].includes(mode)||calendarPicker.mode===mode||!readCalendarPickerDraft())return;
-  calendarPicker.mode=mode;calendarPickerMode=mode;renderCalendarPickerMode();
-}
-function applyCalendarPicker(){
-  const picker=calendarPicker;if(!picker||!dialog.open||page!=='planner'||screenEditor)return;
-  if(!readCalendarPickerDraft())return;
-  const target=calendarWithParts(picker.anchor,picker.year,picker.month);
-  dialog.close();
-  // Draft changes do not run donation calculations or write personal data.
-  // Confirming the same month is also a no-op; render once only on navigation.
-  if(target.slice(0,7)!==calendarMonth){selected=target;moveCalendar(target);render();}
-  app.querySelector?.('[data-action="calendar-date"]')?.focus({preventScroll:true});
-}
 function calendarNavigation(range){
   return `<div class="actions calendar-navigation" data-calendar-nav="top" role="group" aria-label="달력 위쪽 날짜 이동"><button type="button" class="icon-button" data-action="calendar-prev" aria-label="이전 달" ${range.previous?'':'disabled'}>‹</button><button type="button" class="quiet" data-action="month-today" aria-label="오늘이 포함된 달 보기">오늘</button><button type="button" class="icon-button" data-action="calendar-next" aria-label="다음 달" ${range.next?'':'disabled'}>›</button></div>`;
 }
@@ -837,7 +726,7 @@ function planner(){
     });
   }
   return '<h1 class="sr-only">일정 시뮬레이터</h1>'+incompleteNotice()+(invalid?`<div class="notice error">계획 ${invalid}건이 계산 조건을 충족하지 않습니다. 아래 계획 목록에서 날짜·종류를 조정해 주세요. 뒤 일정도 모든 계획을 실행한다고 가정한 값입니다.</div>`:'')+screenWidgets('planner',{
-    calendar:widgetShown('planner','calendar')?`<section class="card calendar-card" data-view="${view}"><div class="calendar-head"><div><h2 class="calendar-period" aria-live="polite"><button type="button" data-action="calendar-date" aria-label="달력 연도·월 선택, 현재 ${Number(calendarMonth.slice(0,4))}년 ${Number(calendarMonth.slice(5))}월" aria-haspopup="dialog">${Number(calendarMonth.slice(0,4))}년 ${Number(calendarMonth.slice(5))}월<span aria-hidden="true">⌄</span></button></h2></div>${calendarNavigation(range)}</div><div class="calendar-scroll" tabindex="0" role="region" aria-label="네 종류의 헌혈 가능 여부가 표시된 월간 달력"><div class="calendar calendar-${view}">${calendarHTML(view,range)}</div></div><div class="legend day-legend" aria-label="날짜 배경색 안내">${displayEnabled('recordHighlight')?'<span><i class="done" aria-hidden="true">✓</i>헌혈 완료</span>':''}<span><i class="offday"></i>토·일요일 / 공휴일(대체·임시 포함)</span><span><i class="manual-restriction"></i>등록한 헌혈 제한</span></div><div class="legend"><span><i class="yes"></i>가능</span><span><i class="limited"></i>제한</span><span><i class="no"></i>과거</span><span><i class="plan"></i>기존 계획</span></div><div class="holiday-sync"><p id="holiday-status" role="status" aria-live="polite"></p><button type="button" class="holiday-refresh" data-action="refresh-holidays" aria-label="공휴일 수동 갱신" aria-describedby="holiday-status" title="공휴일 수동 갱신"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 11 A7 7 0 0 1 18 7 M18 3 V7 H14 M19 13 A7 7 0 0 1 6 17 M6 21 V17 H10"></path></svg></button></div><p class="hint holiday-source">🔃 버튼을 누르고 이번 갱신의 인터넷 사용을 허용한 경우에만 최신 공휴일을 확인합니다. 그전까지 저장된 자료로 표시합니다. 임시공휴일은 자료 제공처에 등록된 뒤 갱신할 수 있습니다. <a href="https://github.com/hyunbinseo/holidays-kr" target="_blank" rel="noopener noreferrer">자료 출처 ↗</a></p></section>`:'',
+    calendar:widgetShown('planner','calendar')?`<section class="card calendar-card" data-view="${view}"><div class="calendar-head"><div><h2 class="calendar-period"><label class="calendar-date-control"><span>${Number(calendarMonth.slice(0,4))}년 ${Number(calendarMonth.slice(5))}월 <small aria-hidden="true">⌄</small></span><input type="date" id="planner-date" aria-label="달력 날짜 선택" min="${MIN_CALENDAR_DATE}" max="${MAX_CALENDAR_DATE}" value="${calendarAnchor}"></label></h2></div>${calendarNavigation(range)}</div><div class="calendar-scroll" tabindex="0" role="region" aria-label="네 종류의 헌혈 가능 여부가 표시된 월간 달력"><div class="calendar calendar-${view}">${calendarHTML(view,range)}</div></div><div class="legend day-legend" aria-label="날짜 배경색 안내">${displayEnabled('recordHighlight')?'<span><i class="done" aria-hidden="true">✓</i>헌혈 완료</span>':''}<span><i class="offday"></i>토·일요일 / 공휴일(대체·임시 포함)</span><span><i class="manual-restriction"></i>등록한 헌혈 제한</span></div><div class="legend"><span><i class="yes"></i>가능</span><span><i class="limited"></i>제한</span><span><i class="no"></i>과거</span><span><i class="plan"></i>기존 계획</span></div><div class="holiday-sync"><p id="holiday-status" role="status" aria-live="polite"></p><button type="button" class="holiday-refresh" data-action="refresh-holidays" aria-label="공휴일 수동 갱신" aria-describedby="holiday-status" title="공휴일 수동 갱신"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 11 A7 7 0 0 1 18 7 M18 3 V7 H14 M19 13 A7 7 0 0 1 6 17 M6 21 V17 H10"></path></svg></button></div><p class="hint holiday-source">🔃 버튼을 누르고 이번 갱신의 인터넷 사용을 허용한 경우에만 최신 공휴일을 확인합니다. 그전까지 저장된 자료로 표시합니다. 임시공휴일은 자료 제공처에 등록된 뒤 갱신할 수 있습니다. <a href="https://github.com/hyunbinseo/holidays-kr" target="_blank" rel="noopener noreferrer">자료 출처 ↗</a></p></section>`:'',
     plans:widgetShown('planner','plans')?planListSection(evaluations):'',
     restrictions:widgetShown('planner','restrictions')?restrictionList():'',
     annual:`<section class="card section-gap"><div class="card-head"><div><h2>앞으로 12개월의 연간 계산량</h2><p>완료 기록과 모든 계획을 포함한 월말 예상값 · 한도 ${num(state.rules.cap)}mL</p></div></div><div class="annual-bars" role="img" aria-label="${bars.map(b=>`${b.month}월 ${b.used}mL`).join(', ')}">${bars.map(b=>`<div class="annual-bar ${b.used>state.rules.cap?'over':''}" title="${b.end}: ${num(b.used)}mL"><span style="height:${Math.max(3,Math.min(85,b.used/state.rules.cap*85))}px"></span><small>${b.month}월</small></div>`).join('')}</div></section>`
@@ -906,13 +795,13 @@ function recordsPage(){
 function settingsPage(){return heading('MAKE IT YOURS','계산 기준과 보관','내 기준을 확인하고 기록을 안전하게 옮기세요.')+themeSettings()+donationServiceSettings()+`
   <section class="card start-page-card"><div class="card-head"><div><h2>첫 화면 설정</h2><p>앱을 새로 열 때 표시할 화면을 선택하세요.</p></div></div><label for="start-page">앱 시작 화면</label><select id="start-page" aria-describedby="start-page-help" ${demoMode?'disabled':''}>${Object.entries(START_PAGES).map(([value,label])=>`<option value="${value}" ${startPageChoiceOf(demoMode?realState:state)===value?'selected':''}>${label}</option>`).join('')}</select><p id="start-page-help" class="settings-note">${demoMode?'예시 체험을 종료한 뒤 변경할 수 있습니다.':startPageChoiceOf(state)==='last'?'종료 전에 보던 화면(설정 포함)으로 다시 시작합니다. 팝업과 저장 전 입력은 다시 열지 않습니다. 선택은 자동 저장되며 백업에도 포함됩니다.':'선택하면 자동 저장됩니다. 앱을 다시 열어도 유지되며, 백업에도 포함됩니다.'}</p></section>
   <section class="card display-options-card"><div class="card-head"><div><h2>화면 표시</h2><p>표시 항목을 각각 켜거나 끌 수 있습니다.</p></div></div>${Object.entries(DISPLAY_OPTIONS).map(([key,option])=>{const enabled=displayEnabled(key,demoMode?realState:state);return `<label class="display-toggle" for="display-${key}"><span class="display-toggle-copy"><strong>${option.label}</strong><small id="display-${key}-help">${option.description}</small></span><span class="display-toggle-control"><span aria-hidden="true">${enabled?'켬':'끔'}</span><input type="checkbox" role="switch" id="display-${key}" data-display-option="${key}" aria-describedby="display-${key}-help" ${enabled?'checked':''} ${demoMode?'disabled':''}></span></label>`;}).join('')}${milestoneSetting()}<p class="settings-note">${demoMode?'예시 체험을 종료한 뒤 변경할 수 있습니다.':'선택은 자동 저장되고 백업에 포함됩니다. 표시를 꺼도 기록과 계산 결과는 유지됩니다.'}</p></section>
-  <section class="card app-update-card"><div class="card-head"><div><h2>앱 업데이트</h2><p>현재 v4.5.3 · GitHub 정식 배포판</p></div></div><p class="settings-note">버튼을 누르고 데이터 사용 안내에 동의한 경우에만 새 버전을 확인합니다. 새 버전과 APK 용량을 확인한 뒤 기본 브라우저에서 배포 페이지를 열 수 있습니다. APK 다운로드와 설치는 브라우저·Android에서 직접 진행합니다.</p><div class="card-foot" style="justify-content:start"><button type="button" class="primary small" data-action="check-update" ${demoMode?'disabled':''}>업데이트 확인</button></div><p class="settings-note">보안 설정·앱 설치 제한에 따라 업데이트가 완료되지 않을 수 있습니다. 개인이 제작한 비공식 앱이며, 사용·설치·업데이트는 이용자 본인의 판단과 책임으로 진행해 주세요. 중요한 기록은 먼저 백업해 주세요.</p></section>
+  <section class="card app-update-card"><div class="card-head"><div><h2>앱 업데이트</h2><p>현재 v4.5.4 · GitHub 정식 배포판</p></div></div><p class="settings-note">버튼을 누르고 데이터 사용 안내에 동의한 경우에만 새 버전을 확인합니다. 새 버전과 APK 용량을 확인한 뒤 기본 브라우저에서 배포 페이지를 열 수 있습니다. APK 다운로드와 설치는 브라우저·Android에서 직접 진행합니다.</p><div class="card-foot" style="justify-content:start"><button type="button" class="primary small" data-action="check-update" ${demoMode?'disabled':''}>업데이트 확인</button></div><p class="settings-note">보안 설정·앱 설치 제한에 따라 업데이트가 완료되지 않을 수 있습니다. 개인이 제작한 비공식 앱이며, 사용·설치·업데이트는 이용자 본인의 판단과 책임으로 진행해 주세요. 중요한 기록은 먼저 백업해 주세요.</p></section>
   <div class="settings-grid"><section class="card"><div class="card-head"><div><h2>연간 계산 기준</h2><p>사용자 지정 계산값을 사용합니다.</p></div></div><form id="rules-form" class="form-stack"><label>연간 한도 (mL)<input name="cap" type="number" min="1" max="100000" step="1" required value="${state.rules.cap}"></label><div class="rules-table"><span class="rule-label">헌혈 종류</span><small>계산량 (mL)</small><small>이후 간격 (일)</small>${Object.entries(TYPES).map(([key,t])=>`<span class="rule-label">${t.label}</span><input aria-label="${t.label} 계산량" name="volume-${key}" type="number" min="1" max="10000" required value="${state.rules.volumes[key]}"><input aria-label="${t.label} 이후 간격" name="wait-${key}" type="number" min="1" max="1000" required value="${state.rules.waits[key]}">`).join('')}</div><div class="two-fields"><label>직전 1년 전혈 한도 (회)<input name="wholeLimit" type="number" min="1" max="1000" value="${state.rules.wholeLimit}" required></label><label>혈소판·혈소판 혈장 성분횟수 조건<input name="componentLimit" type="number" min="1" max="1000" value="${state.rules.componentLimit}" required></label></div><label>정확히 1년 전 같은 날짜의 기록<select name="boundary"><option value="exclude" ${state.rules.boundary==='exclude'?'selected':''}>합산에서 제외</option><option value="include" ${state.rules.boundary==='include'?'selected':''}>합산에 포함</option></select></label><p class="settings-note">1년은 365일 고정이 아닌 달력의 전년 같은 날짜로 계산합니다. 2월 29일의 전년 기준일은 2월 28일입니다. 경계일 포함 여부는 기관 안내와 맞춰 주세요.</p><div class="card-foot"><button type="button" class="secondary small" data-action="reset-rules">처음 기준으로</button><button class="primary small" type="submit">계산 기준 저장</button></div></form></section>
-  <div><section class="card"><div class="card-head"><h2>백업과 복원</h2><span class="badge">내 기기 보관</span></div><p class="settings-note">기록·계획·헌혈 제한 기간·계산 설정과 저장된 공휴일 자료는 기기 안에서 암호화해 보관합니다. 앱이나 앱 데이터를 삭제하면 기록도 삭제됩니다. 기기를 바꾸거나 앱을 삭제하기 전에 백업해 주세요. 새 백업에는 기록·계획·계산 기준·헌혈 제한 기간을 비밀번호로 암호화해 넣습니다. 비밀번호를 잊으면 백업을 복원할 수 없습니다. 이전 JSON 백업도 불러올 수 있습니다.</p><div class="card-foot" style="justify-content:start"><button class="primary small" data-action="export-backup">암호화 백업 저장</button><button class="secondary small" data-action="import-backup">백업 불러오기</button><button class="secondary small" data-action="import-certificate">증명서 PDF 불러오기</button></div><p class="settings-note">기기에 저장한 대한적십자사 헌혈확인증명서(개인) PDF에서 날짜·종류를 읽어 검토 후 등록합니다. 인터넷 없이 동작하며 Android 15 이상에서 사용할 수 있습니다. 사진·스캔본은 지원하지 않습니다. 원본 파일은 변경하지 않습니다.</p><input type="file" id="backup-file" accept="application/json,.json" hidden><hr class="divider"><h3>헌혈 계산기 · 안드로이드 4.5.3 · 작은 월간 달력</h3><p class="settings-note">화면과 계산 기능은 인터넷 없이 사용할 수 있습니다. 공휴일 🔃 갱신과 앱 업데이트 확인은 매번 인터넷 사용 안내에 동의해야 연결됩니다. 취소하면 저장된 자료를 유지합니다. 예약·증명서 발급·전자문진과 모든 외부 링크도 매번 데이터 사용 안내를 확인한 뒤 엽니다. 백업은 파일 선택창에서 기기 저장 공간을 선택하면 데이터가 필요하지 않습니다.</p><p class="settings-note">새로 설치하면 기록과 계획은 비어 있습니다. 이전 앱에서 저장한 기록·계획은 위의 ‘백업 불러오기’로 옮겨 주세요. 휴대폰과 태블릿 화면 폭에 맞춰 배치가 자동으로 바뀝니다.</p><div class="actions"><button class="quiet" data-action="install">앱 정보 · 기록 옮기기</button><button class="quiet" data-action="demo">${demoMode?'예시 체험 종료':'예시로 둘러보기'}</button></div></section>
+  <div><section class="card"><div class="card-head"><h2>백업과 복원</h2><span class="badge">내 기기 보관</span></div><p class="settings-note">기록·계획·헌혈 제한 기간·계산 설정과 저장된 공휴일 자료는 기기 안에서 암호화해 보관합니다. 앱이나 앱 데이터를 삭제하면 기록도 삭제됩니다. 기기를 바꾸거나 앱을 삭제하기 전에 백업해 주세요. 새 백업에는 기록·계획·계산 기준·헌혈 제한 기간을 비밀번호로 암호화해 넣습니다. 비밀번호를 잊으면 백업을 복원할 수 없습니다. 이전 JSON 백업도 불러올 수 있습니다.</p><div class="card-foot" style="justify-content:start"><button class="primary small" data-action="export-backup">암호화 백업 저장</button><button class="secondary small" data-action="import-backup">백업 불러오기</button><button class="secondary small" data-action="import-certificate">증명서 PDF 불러오기</button></div><p class="settings-note">기기에 저장한 대한적십자사 헌혈확인증명서(개인) PDF에서 날짜·종류를 읽어 검토 후 등록합니다. 인터넷 없이 동작하며 Android 15 이상에서 사용할 수 있습니다. 사진·스캔본은 지원하지 않습니다. 원본 파일은 변경하지 않습니다.</p><input type="file" id="backup-file" accept="application/json,.json" hidden><hr class="divider"><h3>헌혈 계산기 · 안드로이드 4.5.4 · 작은 월간 달력</h3><p class="settings-note">화면과 계산 기능은 인터넷 없이 사용할 수 있습니다. 공휴일 🔃 갱신과 앱 업데이트 확인은 매번 인터넷 사용 안내에 동의해야 연결됩니다. 취소하면 저장된 자료를 유지합니다. 예약·증명서 발급·전자문진과 모든 외부 링크도 매번 데이터 사용 안내를 확인한 뒤 엽니다. 백업은 파일 선택창에서 기기 저장 공간을 선택하면 데이터가 필요하지 않습니다.</p><p class="settings-note">새로 설치하면 기록과 계획은 비어 있습니다. 이전 앱에서 저장한 기록·계획은 위의 ‘백업 불러오기’로 옮겨 주세요. 휴대폰과 태블릿 화면 폭에 맞춰 배치가 자동으로 바뀝니다.</p><div class="actions"><button class="quiet" data-action="install">앱 정보 · 기록 옮기기</button><button class="quiet" data-action="demo">${demoMode?'예시 체험 종료':'예시로 둘러보기'}</button></div></section>
   <section class="card section-gap"><h2>앱 정보와 출처</h2><p class="settings-note">헌혈 계산기는 개인이 제작한 비공식 기록·계획 도구입니다. 대한적십자사 등 헌혈기관의 승인·인증을 받은 앱이 아닙니다.</p><p class="settings-note app-contact">문의: ast9210@aster.cx</p><button type="button" class="secondary license-menu" data-action="open-licenses" aria-haspopup="dialog"><span>오픈소스 라이선스</span><span aria-hidden="true">›</span></button><p class="settings-note">공휴일 자료의 출처와 라이선스 전문을 인터넷 없이 확인할 수 있습니다.</p></section>
   <section class="card section-gap"><h2>계산에 포함되는 것</h2><div class="settings-note"><p>① 오늘 기준 직전 1년의 계산량<br>② 직전 헌혈 종류에 따른 대기 간격<br>③ 전혈 횟수와 혈소판·혈소판 혈장의 성분헌혈 횟수 조건<br>④ 앞선 가상 일정 및 뒤에 잡힌 계획에 미치는 영향<br>⑤ 직접 등록한 헌혈 제한 기간</p><p>기본값 2,160 / 430 / 90 / 45mL는 사용자가 제시한 기준입니다. 실제 성분 채혈액 전체 부피를 뜻하지 않습니다.</p><p>혈소판·혈소판 혈장 계획은 직전 1년의 모든 성분헌혈 횟수(혈장 포함)에 새 1회를 더해 24회 조건을 확인합니다. 혈장만 선택할 때는 이 횟수 제한을 적용하지 않습니다.</p><p><a href="${QUALIFICATION_URL}" target="_blank" rel="noopener noreferrer">대한적십자사 헌혈 자격조건 ↗</a>의 간격·횟수 안내를 참고했습니다. 계산이 맞아도 문진·검사 등에서 헌혈이 제한될 수 있습니다.</p><p>공식 헌혈 기록 자동 조회, 자동 예약, 검사 결과 연동은 제공하지 않습니다.</p></div></section></div></div>`;}
 
-function openDialog(title,description,content){clearCalendarPicker();milestoneDialogPage=null;pendingRules=null;pendingEventChange=null;recordStatistics=null;dialog.classList.remove('record-statistics-dialog');backupTask++;restrictionArchiveOpen=false;dayPopup=null;restrictionEditor=null;layoutPrompt=null;dialog.classList.remove('calendar-date-dialog');dialog.removeAttribute?.('aria-labelledby');$('#dialog-content').innerHTML=`<div class="dialog-head"><div><h2>${title}</h2>${description?`<p>${description}</p>`:''}</div><button class="close" data-action="close-dialog" aria-label="닫기">×</button></div>${content}`;if(!dialog.open)dialog.showModal();}
+function openDialog(title,description,content){milestoneDialogPage=null;pendingRules=null;pendingEventChange=null;recordStatistics=null;dialog.classList.remove('record-statistics-dialog');backupTask++;restrictionArchiveOpen=false;dayPopup=null;restrictionEditor=null;layoutPrompt=null;dialog.classList.remove('calendar-date-dialog');dialog.removeAttribute?.('aria-labelledby');$('#dialog-content').innerHTML=`<div class="dialog-head"><div><h2>${title}</h2>${description?`<p>${description}</p>`:''}</div><button class="close" data-action="close-dialog" aria-label="닫기">×</button></div>${content}`;if(!dialog.open)dialog.showModal();}
 function openEventConfirmation(pending,title,description,content,label){
   openDialog('<span id="event-change-title" tabindex="-1">'+title+'</span>',description,`${content}<p id="event-change-feedback" class="form-feedback error" role="alert" hidden></p><div class="card-foot"><button type="button" class="secondary" data-action="close-dialog">취소</button><button type="button" class="${pending.kind==='record-edit'?'primary':'primary danger-button'}" data-action="confirm-event-change" id="confirm-event-change">${label}</button></div>`);
   pendingEventChange=pending;dialog.setAttribute('aria-labelledby','event-change-title');$('#event-change-title')?.focus({preventScroll:true});
@@ -1049,9 +938,8 @@ function deleteRestriction(id){
   const previous=dayPopupDraft();
   if(change(()=>{state.restrictions=restrictions().filter(row=>row.id!==id);},'헌혈 제한 기간을 삭제했습니다.')&&previous){dayPopup=previous;renderDayPopup();}
 }
-function openDayPopup(date){
-  restrictionArchiveOpen=false;
-  if(!validAnchorDate(date))return;
+function selectCalendarDate(date){
+  if(!validAnchorDate(date))return false;
   const cell=page==='planner'&&!screenEditor&&calendarMonth===date.slice(0,7)
     ?app.querySelector?.(`[data-calendar-date="${date}"]`):null;
   selected=date;moveCalendar(date);
@@ -1061,7 +949,14 @@ function openDayPopup(date){
       previous?.classList.remove('selected');previous?.setAttribute('aria-pressed','false');
       cell.classList.add('selected');cell.setAttribute('aria-pressed','true');
     }
+    const picker=$('#planner-date');
+    if(picker&&picker.value!==date)picker.value=date;
   }else render();
+  return true;
+}
+function openDayPopup(date){
+  restrictionArchiveOpen=false;
+  if(!selectCalendarDate(date))return;
   dayPopup={date,type:state.plans.find(plan=>plan.date===date)?.type||null,includePriorPlans:true};
   renderDayPopup();
 }
@@ -1184,7 +1079,7 @@ function exportBackup(){
     dialog.close();download(`blood-note-backup-${today()}${demoMode?'-example':''}.json`,encrypted,'application/json');
   });
 }
-function installHelp(){openDialog('헌혈 계산기 4.5.3','작은 월간 달력',`<div class="modal-message"><p>화면, 기록 저장, 계산, 일정 계획은 인터넷 없이 사용할 수 있습니다. 공휴일 자료는 달력의 🔃 버튼을 누르고 이번 갱신의 인터넷 사용을 허용해야 갱신합니다. 앱 업데이트는 설정에서 직접 확인하고 데이터 사용에 동의했을 때만 연결합니다.</p><p class="settings-note">이전 앱에서 저장한 백업이 있다면 ⚙ 설정의 ‘백업 불러오기’를 통해 기록과 계획을 옮길 수 있습니다.</p><p class="settings-note">기록은 이 기기의 앱 저장 공간에 보관됩니다. 앱 삭제나 앱 데이터 삭제 전에 백업 파일을 저장해 주세요.</p></div>`);}
+function installHelp(){openDialog('헌혈 계산기 4.5.4','작은 월간 달력',`<div class="modal-message"><p>화면, 기록 저장, 계산, 일정 계획은 인터넷 없이 사용할 수 있습니다. 공휴일 자료는 달력의 🔃 버튼을 누르고 이번 갱신의 인터넷 사용을 허용해야 갱신합니다. 앱 업데이트는 설정에서 직접 확인하고 데이터 사용에 동의했을 때만 연결합니다.</p><p class="settings-note">이전 앱에서 저장한 백업이 있다면 ⚙ 설정의 ‘백업 불러오기’를 통해 기록과 계획을 옮길 수 있습니다.</p><p class="settings-note">기록은 이 기기의 앱 저장 공간에 보관됩니다. 앱 삭제나 앱 데이터 삭제 전에 백업 파일을 저장해 주세요.</p></div>`);}
 function toggleDemo(){
   selectedPlanIds.clear();
   if(demoMode){state=realState;realState=null;demoMode=false;toast('내 기록으로 돌아왔습니다.');}
@@ -1192,7 +1087,17 @@ function toggleDemo(){
   setPage('dashboard');
 }
 app.addEventListener('toggle',e=>saveSection(e.target),true);
+app.addEventListener('click',e=>{
+  const input=e.target;
+  if(input.id!=='planner-date'||typeof input.showPicker!=='function')return;
+  try{input.showPicker();e.preventDefault();}catch{/* Older WebViews open the date input directly. */}
+});
 app.addEventListener('change',e=>{
+  if(e.target.id==='planner-date'){
+    if(!selectCalendarDate(e.target.value)){e.target.value=calendarAnchor;return;}
+    $('#planner-date')?.focus?.({preventScroll:true});
+    return;
+  }
   if(e.target.dataset?.listSort){saveListSort(e.target.dataset.listSort,e.target.value);return;}
   if(e.target.matches?.('[data-theme-option]')&&e.target.checked){saveTheme(e.target.value);return;}
   if(e.target.matches?.('[data-donation-service]')&&e.target.checked){saveDonationService(e.target.value);return;}
@@ -1318,8 +1223,6 @@ dialog.addEventListener('close',()=>{
   $('#dialog-content').innerHTML='';
   if(milestoneSource==='settings')$('#settings-milestone')?.focus({preventScroll:true});
   if(milestoneSource==='dashboard')($('#dashboard-milestone')||$('#dashboard-balance-title'))?.focus({preventScroll:true});
-  const wasCalendarPicker=!!calendarPicker;clearCalendarPicker();
-  if(wasCalendarPicker)app.querySelector?.('[data-action="calendar-date"]')?.focus({preventScroll:true});
   const wasRules=!!pendingRules;pendingRules=null;
   const eventChange=pendingEventChange;pendingEventChange=null;
   const wasStatistics=!!recordStatistics;recordStatistics=null;dialog.classList.remove('record-statistics-dialog');
@@ -1448,10 +1351,6 @@ document.addEventListener('click',e=>{
   else if(action==='check-update'){if(demoMode)return;if(!window.BloodNoteAndroid?.requestAppUpdate){toast('업데이트 기능을 열지 못했습니다. 앱을 다시 시작해 주세요.');return;}window.BloodNoteAndroid.requestAppUpdate();}
   else if(action==='records-prev'||action==='records-next')moveRecordPage(recordPageIndex+(action==='records-next'?1:-1));
   else if(action==='day')openDayPopup(date);
-  else if(action==='calendar-date')openCalendarPicker();
-  else if(action==='calendar-picker-part')setCalendarPickerPart(button.dataset.part);
-  else if(action==='calendar-picker-mode')setCalendarPickerMode(button.dataset.mode);
-  else if(action==='calendar-picker-value')setCalendarPickerValue(button.dataset.value,true);
   else if(action==='month-today')navigateCalendar(button,today());
   else if(action==='calendar-prev'||action==='calendar-next'){const range=calendarWindow(calendarAnchor,calendarView()),target=action==='calendar-prev'?range.previous:range.next;if(target)navigateCalendar(button,target);}
   else if(action==='import-text')openTextImport();

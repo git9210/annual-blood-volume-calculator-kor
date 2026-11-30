@@ -1,6 +1,8 @@
 package kr.bloodnote.verify;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
+import android.app.UiAutomation;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
@@ -9,9 +11,13 @@ import android.os.Debug;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.util.Log;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.webkit.WebView;
+import org.json.JSONArray;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.concurrent.CountDownLatch;
@@ -49,14 +55,23 @@ public final class ReleaseSmokeTest extends Instrumentation {
                 + "return JSON.parse(JSON.parse(box.data).values['blood-note-v1']).records.some("
                 + "r=>r.date==='2020-01-15'&&r.type==='whole');})()");
             js(web, "document.querySelector('nav [data-page=planner]').click()");
-            expectJs(web, "document.querySelector('[data-action=calendar-date]')");
-            if (!baseline) expectJs(web, "!document.querySelector('#sim-date')");
-            selectDecember2025(web);
+            if (baseline) selectDecember2025(web);
+            else {
+                expectJs(web, "document.querySelector('.calendar-period #planner-date')?.type==='date' && "
+                    + "!document.querySelector('#sim-date,[data-action=calendar-date]')");
+                chooseDate(web, "2025-12-11");
+            }
             result.putString("calendarTapMedianMs", measureDateTaps(web));
             result.putInt("hostMedianPssKiB", sampleHostMemory());
             if (!baseline) {
+                verifyNativePicker(web);
                 verifyResize(web);
                 verifyDateDetail(web);
+            }
+            if (!baseline) {
+                js(web, "document.querySelector('dialog[open]')?.close();"
+                    + "document.querySelector('nav [data-page=records]').click()");
+                expectJs(web, "getComputedStyle(document.querySelector('.records-widgets')).rowGap==='12px'");
             }
             result.putString("optimizedWebSmokePassed", "true");
             result.putString("mode", baseline ? "baseline" : "candidate");
@@ -89,6 +104,74 @@ public final class ReleaseSmokeTest extends Instrumentation {
             + "document.querySelector('[data-action=calendar-picker-value][data-value=\"12\"]').click();"
             + "document.querySelector('#calendar-picker-apply').click()");
         expectJs(web, "document.querySelector('[data-calendar-date=\"2025-12-11\"]') && !document.querySelector('dialog[open]')");
+    }
+
+    private void chooseDate(WebView web, String date) throws Exception {
+        js(web, "(()=>{const input=document.querySelector('#planner-date');"
+            + "input.value='" + date + "';input.dispatchEvent(new Event('change',{bubbles:true}));})()");
+        expectJs(web, "document.querySelector('#planner-date')?.value==='" + date + "'");
+    }
+
+    private void verifyNativePicker(WebView web) throws Exception {
+        // Start with a known selection, then use the real Android touch and dialog controls.
+        UiAutomation automation = getUiAutomation();
+        AccessibilityServiceInfo service = automation.getServiceInfo();
+        service.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+        automation.setServiceInfo(service);
+        chooseDate(web, "2025-12-11");
+        tapDateInput(web);
+        tapNativeButton("android:id/button2");
+        expectJs(web, "document.querySelector('#planner-date')?.value==='2025-12-11' && "
+            + "!document.querySelector('dialog[open]')");
+        tapDateInput(web);
+        tapNativeButton("android:id/button3");
+        expectJs(web, "document.querySelector('#planner-date')?.value==='2025-12-11'");
+        tapDateInput(web);
+        tapNativeButton("android:id/button1");
+        expectJs(web, "document.querySelector('#planner-date')?.value==='2025-12-11'");
+    }
+
+    private void tapDateInput(WebView web) throws Exception {
+        JSONArray rect = new JSONArray(js(web, "(()=>{const input=document.querySelector('#planner-date');"
+            + "input.scrollIntoView({block:'center'});const r=input.getBoundingClientRect();"
+            + "return [(r.left+r.right)/2,(r.top+r.bottom)/2,innerWidth];})()"));
+        int[] location = new int[2];
+        int[] width = new int[1];
+        runOnMainSync(() -> {
+            web.getLocationOnScreen(location);
+            width[0] = web.getWidth();
+        });
+        double scale = width[0] / rect.getDouble(2);
+        float x = (float) (location[0] + scale * rect.getDouble(0));
+        float y = (float) (location[1] + scale * rect.getDouble(1));
+        long time = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, x, y, 0);
+            try {
+                event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+                if (!getUiAutomation().injectInputEvent(event, true))
+                    throw new AssertionError("Could not tap the calendar header");
+            } finally {
+                event.recycle();
+            }
+        }
+    }
+
+    private void tapNativeButton(String id) throws Exception {
+        long deadline = SystemClock.elapsedRealtime() + 15_000;
+        do {
+            AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+            if (root != null) {
+                for (AccessibilityNodeInfo button : root.findAccessibilityNodeInfosByViewId(id)) {
+                    if (button.isVisibleToUser() && button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        getUiAutomation().waitForIdle(250, 5000);
+                        return;
+                    }
+                }
+            }
+            SystemClock.sleep(150);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        throw new AssertionError("Missing date picker button " + id);
     }
 
     private String measureDateTaps(WebView web) throws Exception {

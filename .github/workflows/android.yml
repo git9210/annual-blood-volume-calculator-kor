@@ -73,9 +73,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v4.5.2 --pattern Annual-Blood-Volume-Calculator-4.5.2-Small.apk --dir "$RUNNER_TEMP/previous-apk"
+          gh release download v4.5.3 --pattern Annual-Blood-Volume-Calculator-4.5.3-Small.apk --dir "$RUNNER_TEMP/previous-apk"
           cd "$RUNNER_TEMP/previous-apk"
-          echo 'f0649fd199ae75a06e30c16600bbbe17e3c33b7551c300fa884d5ca86397d3f7  Annual-Blood-Volume-Calculator-4.5.2-Small.apk' | sha256sum -c
+          echo '54fecb2c1c1e01f1cdfcc898153ab3f9ddb27a9c31b2ae27dfa57cd2096394f8  Annual-Blood-Volume-Calculator-4.5.3-Small.apk' | sha256sum -c
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -147,5 +147,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists."
           else
-            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "일정 시뮬레이터 하단의 날짜 바로 이동 입력란을 제거하고 달력 갱신과 헌혈 계획 계산을 줄였습니다. 이전 APK 위에 업데이트 설치하고 기존 기록을 확인했습니다."
+            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "일정 시뮬레이터 상단에 Android 날짜 선택창을 적용하고 헌혈 기록 화면의 카드 간격을 줄였습니다. 이전 APK 위에 업데이트 설치하고 기존 기록을 확인했습니다."
           fi

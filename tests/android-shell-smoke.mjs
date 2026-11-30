@@ -37,6 +37,7 @@ click({action:'calendar-prev'});assert.equal(days()[0],initial);
 assert.equal(storage.getItem('blood-note-v1'),original);
 const future=engine.addDays(engine.today(),14);
 assert.doesNotMatch(app.innerHTML,/sim-date|다른 날짜로 바로 이동/);
+assert.match(app.innerHTML,/<input type="date" id="planner-date"/);
 if(!days().includes(future))click({action:'calendar-next'});
 assert.ok(days().includes(future));
 click({action:'day',date:future});
@@ -45,7 +46,7 @@ click({action:'day-type',type:'plasma'});assert.equal(read().plans.length,0);
 click({action:'day-confirm'});
 assert.equal(read().plans.length,1);assert.equal(read().plans[0].date,future);assert.equal(read().records.length,0);
 click({page:'records'});assert.equal((app.innerHTML.match(/class="record-date"/g)||[]).length,0);
-click({page:'settings'});assert.match(app.innerHTML,/안드로이드 4.5.3/);assert.match(app.innerHTML,/data-action="demo"/);
+click({page:'settings'});assert.match(app.innerHTML,/안드로이드 4.5.4/);assert.match(app.innerHTML,/data-action="demo"/);
 assert.equal(requests,0);
 console.log('PASS: monthly calendar, date popup, confirm-once plan creation, records/settings, zero holiday requests. CSS is not rendered in this check.');
 
