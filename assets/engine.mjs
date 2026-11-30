@@ -134,9 +134,15 @@ export function inspectPlan(records,plans,rules=DEFAULT_RULES,restrictions=[]){
   return [...plans].sort((a,b)=>a.date.localeCompare(b.date)).map(event=>({event,...assessType(event.type,assessmentFacts(all,event.date,rules,restrictions,event.id),rules)}));
 }
 const typeKeys=Object.keys(TYPES);
-function simulateTypes(date,id,types,records,plans,rules,restrictions){
-  let baseline=records;
-  if(plans.length){baseline=records.slice();for(const plan of plans)if(plan.id!==id)baseline.push(plan);}
+// Scope the cache to a single calendar render. Editing a plan changes the
+// timeline, so only fresh candidate dates can share later-plan assessments.
+export function createSimulationCache(records,plans){
+  return {timeline:[...records,...plans],future:new Map()};
+}
+function simulateTypes(date,id,types,records,plans,rules,restrictions,calendarCache){
+  const cache=calendarCache&&!plans.some(plan=>plan.id===id)?calendarCache:null;
+  let baseline=cache?.timeline||records;
+  if(!cache&&plans.length){baseline=records.slice();for(const plan of plans)if(plan.id!==id)baseline.push(plan);}
   const facts=assessmentFacts(baseline,date,rules,restrictions);
   const choices=types.map(type=>({type,result:{...assessType(type,facts,rules),conflicts:[]}}));
   if(!plans.length)return choices;
@@ -147,10 +153,12 @@ function simulateTypes(date,id,types,records,plans,rules,restrictions){
     if(later.id===id||later.date<=date)continue;
     const lower=yearStart(later.date),inAnnualWindow=date>lower||(date===lower&&rules.boundary==='include');
     if(!inAnnualWindow&&later.date>=lastWait)continue;
-    const beforeFacts=assessmentFacts(baseline,later.date,rules,restrictions,later.id);
+    const saved=cache?.future.get(later);
+    const beforeFacts=saved?.facts||assessmentFacts(baseline,later.date,rules,restrictions,later.id);
     const becomesPrevious=!beforeFacts.previous||date>beforeFacts.previous.date;
     if(!inAnnualWindow&&!becomesPrevious)continue;
-    const before=assessType(later.type,beforeFacts,rules).issues;
+    const before=saved?.issues||assessType(later.type,beforeFacts,rules).issues;
+    if(cache&&!saved&&cache.future.size<64)cache.future.set(later,{facts:beforeFacts,issues:before});
     for(const {type,result,waitEnd} of candidates){
       if(!inAnnualWindow&&later.date>=waitEnd)continue;
       const afterFacts={...beforeFacts};
@@ -164,7 +172,9 @@ function simulateTypes(date,id,types,records,plans,rules,restrictions){
   return choices;
 }
 export function simulate(event,records,plans,rules=DEFAULT_RULES,restrictions=[]){return simulateTypes(event.date,event.id,[event.type],records,plans,rules,restrictions)[0].result;}
-export function simulateChoices(date,id,records,plans,rules=DEFAULT_RULES,restrictions=[]){return simulateTypes(date,id,typeKeys,records,plans,rules,restrictions);}
+export function simulateChoices(date,id,records,plans,rules=DEFAULT_RULES,restrictions=[],calendarCache){
+  return simulateTypes(date,id,typeKeys,records,plans,rules,restrictions,calendarCache);
+}
 export function availabilityForDate(date,records,plans=[],rules=DEFAULT_RULES,restrictions=[]){
   const record=records.find(e=>e.date===date)||null,plan=plans.find(e=>e.date===date)||null;
   return {record,plan,choices:simulateChoices(date,plan?.id||'__candidate__',records,plans,rules,restrictions)};

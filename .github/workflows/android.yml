@@ -1,0 +1,151 @@
+name: Public Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: public-android-main
+  cancel-in-progress: true
+
+jobs:
+  package:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run web and native regression tests
+        run: |
+          node --test tests/*.test.mjs
+          node tests/android-shell-smoke.mjs
+          python3 tests/run-java-tests.py
+          python3 tests/run-certificate-password-tests.py
+          python3 tests/run-red-connect-tests.py
+          python3 tests/run-update-lifecycle-tests.py
+      - name: Install Android SDK components
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
+      - name: Build and sign with the existing release key
+        env:
+          BLOOD_RELEASE_SIGNING: ${{ secrets.BLOOD_RELEASE_SIGNING }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          stage="$(mktemp -d "$RUNNER_TEMP/blood-signing.XXXXXX")"
+          trap 'rm -rf "$stage"' EXIT
+          export BLOOD_SIGNING_DIR="$stage"
+          python3 - <<'PY'
+          import base64
+          import json
+          import os
+          from pathlib import Path
+          provided = os.environ.get("BLOOD_RELEASE_SIGNING")
+          if not provided:
+              raise SystemExit("The original release signing secret is required.")
+          signer = json.loads(provided)
+          stage = Path(os.environ["BLOOD_SIGNING_DIR"])
+          (stage / "release.jks").write_bytes(base64.b64decode(signer["pkcs12"], validate=True))
+          (stage / "password.txt").write_text(signer["password"] + "\n", encoding="utf-8")
+          PY
+          unset BLOOD_RELEASE_SIGNING
+          python3 build.py
+          mkdir -p dist
+          apk_name="$(python3 -c 'import json; print(json.load(open("build-info.json"))["apk"])')"
+          mv "../$apk_name" "dist/$apk_name"
+          sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$sdk_tools/apksigner" verify --verbose --print-certs "dist/$apk_name" | tee "$stage/certificate.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: b997cbdad47454e939a2c2e8a7ad671674451e15163f19b3ecb63bad278a1f66' "$stage/certificate.txt"
+          bash tools/build_release_check.sh "$stage"
+          "$sdk_tools/apksigner" sign --ks "$stage/release.jks" --ks-key-alias blood-note --ks-pass "file:$stage/password.txt" --v4-signing-enabled false --out "$RUNNER_TEMP/release-check.apk" "$stage/release-check-aligned.apk"
+      - name: Fetch the previous APK for the update test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v4.5.2 --pattern Annual-Blood-Volume-Calculator-4.5.2-Small.apk --dir "$RUNNER_TEMP/previous-apk"
+          cd "$RUNNER_TEMP/previous-apk"
+          echo 'f0649fd199ae75a06e30c16600bbbe17e3c33b7551c300fa884d5ca86397d3f7  Annual-Blood-Volume-Calculator-4.5.2-Small.apk' | sha256sum -c
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify signed APK update, calendar, and resizing on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
+          disable-animations: true
+          script: bash tools/device_test.sh
+      - name: Package and verify the public source snapshot
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          from tools.verify_release import public_source_files, verify
+
+          root = Path.cwd()
+          info_file = root / "build-info.json"
+          info = json.loads(info_file.read_text())
+          info["device_tested"] = True
+          info_file.write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n")
+          apk = root / "dist" / info["apk"]
+          version = info["version"]
+          source = root / "dist" / f"Annual-Blood-Volume-Calculator-{version}-GitHub-Source.zip"
+          with ZipFile(source, "w", compression=ZIP_DEFLATED) as archive:
+              for path in public_source_files(root):
+                  archive.write(path, Path("annual-blood-volume-calculator") / path.relative_to(root))
+          print(json.dumps(verify(root, apk, source), indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Annual-Blood-Volume-Calculator-Release
+          path: |
+            dist/*.apk
+            dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Annual-Blood-Volume-Calculator-Release
+          path: dist
+      - name: Publish verified APK and source to this public repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          packages=(dist/*-Small.apk)
+          apk="${packages[0]}"
+          name="${apk##*/}"
+          version="${name#Annual-Blood-Volume-Calculator-}"
+          version="${version%-Small.apk}"
+          tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists."
+          else
+            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "일정 시뮬레이터 하단의 날짜 바로 이동 입력란을 제거하고 달력 갱신과 헌혈 계획 계산을 줄였습니다. 이전 APK 위에 업데이트 설치하고 기존 기록을 확인했습니다."
+          fi

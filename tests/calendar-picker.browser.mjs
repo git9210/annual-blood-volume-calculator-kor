@@ -23,6 +23,7 @@ const server=createServer(async(req,res)=>{
       body=body.toString().replace(imports,'assess,simulate,simulateChoices as originalChoices,earliestWithoutPlans')
         .replace("const ONBOARDING_KEY=","const simulateChoices=(...args)=>{window.__qa.calculations++;return originalChoices(...args);};\nconst ONBOARDING_KEY=")
         .replace('function render(){','function render(){window.__qa.renders++;')
+        +'\nwindow.__selectTestDate=date=>{selected=date;moveCalendar(date);render()};'
         +'\nwindow.__pickerState=()=>({selected,calendarMonth,picker:calendarPicker?{...calendarPicker}:null,state:clone(state)});';
     }
     res.writeHead(200,{'Content-Type':({'.html':'text/html','.mjs':'application/javascript','.css':'text/css','.png':'image/png','.webp':'image/webp'})[extname(path)]||'text/plain'});res.end(body);
@@ -62,7 +63,8 @@ try{
     const waitClosed=()=>page.waitForFunction(()=>!document.querySelector('#dialog').open&&window.__pickerState().picker===null);
     const close=async()=>{await page.locator('#dialog .close').click();await waitClosed();};
     const apply=async()=>{await page.locator('#calendar-picker-apply').click();await waitClosed();};
-    const goto=async date=>{await page.locator('#sim-date').fill(date);await page.locator('#sim-date').dispatchEvent('change');};
+    const goto=async date=>{await page.evaluate(value=>window.__selectTestDate(value),date);};
+    assert.equal(await page.locator('#sim-date').count(),0);
     const view=()=>page.evaluate(()=>window.__pickerState());
     assert.equal(await action('calendar-date').count(),1,'one full-date entry button');
     assert.equal(await action('calendar-year').count()+await action('calendar-month').count(),0,'no separate outside year/month buttons');

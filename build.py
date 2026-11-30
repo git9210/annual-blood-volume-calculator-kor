@@ -19,7 +19,7 @@ PLATFORM = SDK / 'platforms' / 'android-36' / 'android.jar'
 if not PLATFORM.exists():
     PLATFORM = SDK / 'platform' / 'android-36' / 'android.jar'
 BUILD = ROOT / 'build'
-SIGNING = ROOT / 'signing'
+SIGNING = Path(os.environ.get('BLOOD_SIGNING_DIR', ROOT / 'signing'))
 MANIFEST = ET.parse(ROOT / 'AndroidManifest.xml').getroot()
 ANDROID = '{http://schemas.android.com/apk/res/android}'
 VERSION = MANIFEST.attrib[ANDROID + 'versionName']
@@ -39,6 +39,8 @@ def main():
     SIGNING.mkdir(exist_ok=True, mode=0o700)
     key, password = SIGNING / 'release.jks', SIGNING / 'password.txt'
     if not key.exists():
+        if os.environ.get('GITHUB_ACTIONS') == 'true':
+            raise SystemExit('GitHub Actions requires the existing release signing key.')
         password.write_text(secrets.token_urlsafe(36), encoding='ascii')
         password.chmod(0o600)
         # File-based password arguments keep credentials out of command output.
@@ -63,9 +65,9 @@ def main():
     with zipfile.ZipFile(BUILD / 'classes.jar', 'w', zipfile.ZIP_DEFLATED) as jar:
         for path in sorted((BUILD / 'classes').rglob('*.class')):
             jar.write(path, path.relative_to(BUILD / 'classes'))
-    run('java', '-cp', TOOLS / 'lib/d8.jar', 'com.android.tools.r8.D8',
+    run('java', '-cp', TOOLS / 'lib/d8.jar', 'com.android.tools.r8.R8',
         '--release', '--min-api', '26', '--lib', PLATFORM,
-        '--output', BUILD / 'dex', BUILD / 'classes.jar')
+        '--pg-conf', ROOT / 'tools/release-rules.pro', '--output', BUILD / 'dex', BUILD / 'classes.jar')
     unsigned = BUILD / 'unsigned.apk'
     shutil.copy2(BUILD / 'base.apk', unsigned)
     with zipfile.ZipFile(unsigned, 'a', zipfile.ZIP_DEFLATED) as apk:

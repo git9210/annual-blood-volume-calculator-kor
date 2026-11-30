@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
-import {DEFAULT_RULES,clone,validDate,addDays,yearStart,stats,assess,simulate,earliest,releaseDate,inspectPlan,parseLines,weekday} from '../assets/engine.mjs';
+import {simulateChoices,createSimulationCache,DEFAULT_RULES,clone,validDate,addDays,yearStart,stats,assess,simulate,earliest,releaseDate,inspectPlan,parseLines,weekday} from '../assets/engine.mjs';
 const event=(date,type='whole',id=date)=>({id,date,type});
 const codes=r=>r.issues.map(i=>i.code);
 
@@ -170,4 +170,25 @@ test('Calendar candidates do not recalculate plans beyond both their annual wind
   assert.equal(result.projected,45);
   assert.deepEqual(result.conflicts,[]);
   assert.equal(typeReads,0,'unaffected plans should not run their own donation assessment');
+});
+
+
+test('Monthly simulation reuses assessments without changing eligibility or conflicts',()=>{
+  const records=[{id:'old',date:'2025-02-01',type:'whole'},{id:'recent',date:'2026-08-01',type:'platelet'}];
+  const plans=[
+    {id:'planned-a',date:'2026-10-09',type:'plasma'},
+    {id:'planned-b',date:'2026-10-28',type:'mixed'},
+    {id:'planned-c',date:'2027-03-12',type:'whole'}
+  ];
+  const restrictions=[{id:'blocked',start:'2026-10-12',end:'2026-10-14',reason:'검사'}];
+  for(const boundary of ['include','exclude']){
+    const rules={...DEFAULT_RULES,boundary};
+    const cache=createSimulationCache(records,plans);
+    for(const date of ['2026-10-02','2026-10-09','2026-10-12','2026-10-16','2026-10-28','2026-11-01']){
+      const id=plans.find(plan=>plan.date===date)?.id??'__candidate__';
+      assert.deepEqual(simulateChoices(date,id,records,plans,rules,restrictions,cache),
+        simulateChoices(date,id,records,plans,rules,restrictions));
+    }
+    assert.ok(cache.future.size>0);
+  }
 });

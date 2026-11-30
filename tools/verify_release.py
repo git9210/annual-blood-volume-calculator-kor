@@ -17,6 +17,7 @@ def public_source_files(root):
     files.extend(p for p in root.iterdir() if p.is_file() and
                  (p.suffix == '.md' or p.name in {'.gitignore', 'AndroidManifest.xml',
                                                 'build.py', 'build-info.json', 'package.json'}))
+    files.extend((root / '.github' / 'workflows').glob('*.yml'))
     return sorted(set(files))
 
 

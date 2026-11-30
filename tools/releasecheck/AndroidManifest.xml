@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.bloodnote.verify">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <application android:label="APK verification" />
+    <instrumentation android:name=".ReleaseSmokeTest"
+        android:targetPackage="kr.bloodnote.app" android:label="APK verification" />
+</manifest>

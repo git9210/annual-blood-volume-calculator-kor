@@ -341,7 +341,7 @@ test('Previously saved last/custom choices cannot change the today balance or th
     assert.equal(h.run('anchorDate()'),'2026-10-18');assert.match(h.html(),/누적 90mL/);
     assert.match(h.html(),/2,070<span>mL/);assert.match(h.html(),/2025-10-19 ~ 2026-10-18/);
     assert.doesNotMatch(h.html(),/anchor-mode|anchor-date/);assert.deepEqual(h.read(),initial);
-    h.click('planner');h.change('sim-date','2027-02-01');assert.equal(h.run('selected'),'2027-02-01');
+    h.click('planner');h.run("selected='2027-02-01';moveCalendar(selected);render()");assert.equal(h.run('selected'),'2027-02-01');
     h.click('dashboard');assert.equal(h.run('anchorDate()'),'2026-10-18');assert.match(h.html(),/누적 90mL/);
     assert.deepEqual(h.read(),initial);assert.equal(h.requests.length,0);
   }
@@ -458,7 +458,7 @@ test('Decorative headings and date selector disappear while today and settings r
   h.click('dashboard');assert.doesNotMatch(h.html(),/anchor-mode|anchor-date|dashboard-controls/);
   assert.equal(h.run('anchorDate()'),'2026-10-18');
   assert.match(readFileSync(new URL('index.html',assets),'utf8'),/<strong id="date-label"><\/strong>/);
-  h.click('settings');assert.match(h.html(),/계산 기준과 보관/);assert.match(h.html(),/안드로이드 4.5.2/);
+  h.click('settings');assert.match(h.html(),/계산 기준과 보관/);assert.match(h.html(),/안드로이드 4.5.3/);
   assert.equal(h.requests.length,0);
 });
 
@@ -469,7 +469,7 @@ test('App updates are manual, separate from holiday consent and never mutate rec
   for(const page of ['dashboard','planner','records','settings'])h.click(page);
   assert.equal(updates,0);assert.equal(h.requests.length,0);
   assert.match(h.html(),/data-action="check-update"/);
-  assert.match(h.html(),/현재 v4.5.2/);
+  assert.match(h.html(),/현재 v4.5.3/);
   assert.match(h.html(),/데이터 사용 안내에 동의/);
   assert.match(h.html(),/보안 설정·앱 설치 제한/);
   assert.match(h.html(),/이용자 본인의 판단과 책임/);
@@ -1720,18 +1720,20 @@ test('Replacing a backup password dialog cancels its pending export; stale file 
   assert.equal(h.elements.get('#dialog').open,false);assert.equal(h.run('page'),'planner');assert.deepEqual(h.read(),before);assert.equal(h.requests.length,0);
 });
 
-test('Out-of-range manual calendar dates cannot crash the planner or break subsequent navigation',()=>{
+test('The planner omits the redundant date field and validates the dates used by its calendar',()=>{
   const h=harness(2,{hash:'#planner'}),before=h.read(),selected=h.run('selected');
-  for(const value of ['1899-12-31','2200-01-01','0001-01-01','2026-02-30','']){
-    const input={id:'sim-date',value,dataset:{}};
-    assert.doesNotThrow(()=>h.events['#app:change']({target:input}),value);
-    assert.equal(h.run('selected'),selected);assert.equal(input.value,selected);
-    assert.equal(h.run('calendarAnchor'),selected);assert.deepEqual(h.read(),before);
-    h.click('records');assert.doesNotThrow(()=>h.click('planner'));
+  assert.doesNotMatch(h.html(),/sim-date|다른 날짜로 바로 이동/);
+  assert.match(h.html(),/data-action="calendar-date"/);
+  for(const date of ['1899-12-31','2200-01-01','2026-02-30','']){
+    assert.doesNotThrow(()=>h.click('day',{date}),date);
+    assert.equal(h.run('selected'),selected);
+    assert.equal(h.run('calendarAnchor'),selected);
   }
-  for(const value of ['1900-01-01','2199-12-31','2026-11-01']){
-    h.change('sim-date',value);assert.equal(h.run('selected'),value);
-    assert.match(h.html(),new RegExp(`data-calendar-date="${value}"`));
+  for(const date of ['1900-01-01','2199-12-31','2026-11-01']){
+    h.click('day',{date});
+    assert.equal(h.run('selected'),date);
+    assert.match(h.html(),new RegExp(`data-calendar-date="${date}"`));
+    h.click('close-dialog');
   }
   h.click('month-today');assert.equal(h.run('calendarAnchor'),'2026-10-18');
   assert.deepEqual(h.read(),before);assert.equal(h.requests.length,0);
