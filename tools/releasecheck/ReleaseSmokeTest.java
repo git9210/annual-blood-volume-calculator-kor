@@ -126,9 +126,13 @@ public final class ReleaseSmokeTest extends Instrumentation {
         tapDateInput(web);
         tapNativeButton("android:id/button3");
         expectJs(web, "document.querySelector('#planner-date')?.value==='2025-12-11'");
+        js(web, "(()=>{const cell=document.querySelector('[data-calendar-date=\"2025-12-12\"]');"
+            + "cell.focus({preventScroll:true});cell.click();document.querySelector('dialog[open]').close();})()");
+        expectJs(web, "document.querySelector('#planner-date')?.value==='2025-12-11'");
         tapDateInput(web);
         tapNativeButton("android:id/button1");
-        expectJs(web, "document.querySelector('#planner-date')?.value==='2025-12-11'");
+        expectJs(web, "document.querySelector('#planner-date')?.value==='2025-12-12'");
+        chooseDate(web, "2025-12-11");
     }
 
     private void tapDateInput(WebView web) throws Exception {
@@ -179,20 +183,20 @@ public final class ReleaseSmokeTest extends Instrumentation {
             + "function tap(){const id='2025-12-'+String(9+iteration%4).padStart(2,'0');"
             + "const cell=document.querySelector('[data-calendar-date=\"'+id+'\"]');const start=performance.now();"
             + "cell.click();times.push(performance.now()-start);document.querySelector('dialog[open]').close();"
-            + "if(++iteration<16)requestAnimationFrame(tap);else{const measured=times.slice(4).sort((a,b)=>a-b);"
-            + "window.releaseTapMedian=(measured[5]+measured[6])/2;}}requestAnimationFrame(tap);})()");
+            + "if(++iteration<32)requestAnimationFrame(tap);else{const measured=times.slice(8).sort((a,b)=>a-b);"
+            + "window.releaseTapMedian=(measured[11]+measured[12])/2;}}requestAnimationFrame(tap);})()");
         expectJs(web, "Number.isFinite(window.releaseTapMedian)");
         return js(web, "window.releaseTapMedian");
     }
 
     private static int sampleHostMemory() {
-        int[] samples = new int[5];
+        int[] samples = new int[7];
         Debug.MemoryInfo info = new Debug.MemoryInfo();
-        SystemClock.sleep(700);
+        SystemClock.sleep(1500);
         for (int i = 0; i < samples.length; i++) {
             Debug.getMemoryInfo(info);
             samples[i] = info.getTotalPss();
-            SystemClock.sleep(200);
+            SystemClock.sleep(300);
         }
         Arrays.sort(samples);
         return samples[samples.length / 2];
