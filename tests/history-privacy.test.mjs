@@ -458,7 +458,7 @@ test('Decorative headings and date selector disappear while today and settings r
   h.click('dashboard');assert.doesNotMatch(h.html(),/anchor-mode|anchor-date|dashboard-controls/);
   assert.equal(h.run('anchorDate()'),'2026-10-18');
   assert.match(readFileSync(new URL('index.html',assets),'utf8'),/<strong id="date-label"><\/strong>/);
-  h.click('settings');assert.match(h.html(),/계산 기준과 보관/);assert.match(h.html(),/안드로이드 4.5.5/);
+  h.click('settings');assert.match(h.html(),/계산 기준과 보관/);assert.match(h.html(),/안드로이드 4.5.6/);
   assert.equal(h.requests.length,0);
 });
 
@@ -469,7 +469,7 @@ test('App updates are manual, separate from holiday consent and never mutate rec
   for(const page of ['dashboard','planner','records','settings'])h.click(page);
   assert.equal(updates,0);assert.equal(h.requests.length,0);
   assert.match(h.html(),/data-action="check-update"/);
-  assert.match(h.html(),/현재 v4.5.5/);
+  assert.match(h.html(),/현재 v4.5.6/);
   assert.match(h.html(),/데이터 사용 안내에 동의/);
   assert.match(h.html(),/보안 설정·앱 설치 제한/);
   assert.match(h.html(),/이용자 본인의 판단과 책임/);
@@ -1829,4 +1829,26 @@ test('The statistics entry follows its counts widget visibility and demo statist
   h.click('layout-hide',{id:'counts'});h.click('layout-save');assert.doesNotMatch(h.html(),/data-action="record-statistics"/);
   h.click('layout-request');h.click('layout-begin',{layoutPage:'records'});h.click('layout-show',{id:'counts'});h.click('layout-save');assert.match(h.html(),/data-action="record-statistics"/);
   const saved=h.read();h.click('demo');h.click('records');h.click('record-statistics');assert.deepEqual(statisticsTotals(h),{count:5,hours:20});assert.deepEqual(h.read(),saved);h.click('close-dialog');h.click('demo');h.click('records');h.click('record-statistics');assert.deepEqual(statisticsTotals(h),{count:4,hours:16});assert.deepEqual(h.read().records,before.records);assert.equal(h.requests.length,0);
+});
+
+test('Donation guides render last in settings and open only the exact five links via user consent',()=>{
+  const h=harness(2),calls=[],opens=[],before=h.read();
+  h.window.BloodNoteAndroid.openLink=url=>calls.push(url);
+  h.window.open=(...args)=>opens.push(args);
+  for(const page of ['dashboard','planner','records']){h.click(page);assert.doesNotMatch(h.html(),/id="certificate-donation-guide"/);}
+  h.click('settings');
+  const card=h.html().match(/<section[^>]*id="certificate-donation-guide"[^>]*>([\s\S]*?)<\/section>\s*$/)?.[1];
+  assert.ok(card,'the donation guide must be the last settings card');
+  assert.ok(card.includes("사용하지 않은 헌혈증서를 기부하면 수혈이 필요한 환자의 비용 부담을 덜어줄 수 있습니다."));assert.ok(card.includes("※ 우편비는 별도입니다. 보내기 전에 각 기부처의 접수 안내를 확인해 주세요."));
+  const guides=[...card.matchAll(/<a href="([^"]+)" target="_blank" rel="noopener noreferrer">([^<]+)<\/a>/g)]
+    .map(([,href,name])=>[name,href.replaceAll('&amp;','&')]);
+  assert.deepEqual(guides, [["한국소아암재단", "https://www.soaam.net/donate-blood-certificate"], ["한국백혈병어린이재단", "https://www.kclf.org/donate/participate/view/45784"], ["대한민국사회공헌재단(어머나운동)", "https://www.kwith.org/sub/02-givehair/3.php"], ["한국조혈모세포은행협회", "https://kmdp.or.kr/bulletin/notice.php?BoardMode=view&CURRENT_PAGE=1&UID=2356&UUID=ed09560efd84b89ebc6238399961860fb82b106731849e779ffc032cc0b14338"], ["한국백혈병소아암협회", "https://childhoodcancer.or.kr/donation-card"]]);
+  assert.deepEqual(calls,[]);assert.deepEqual(opens,[]);assert.equal(h.requests.length,0);
+  for(const [,href] of guides){
+    let intercepted=false;
+    h.events['document:click:capture']({target:{closest:()=>({href})},preventDefault(){intercepted=true;}});
+    assert.equal(intercepted,true);
+  }
+  assert.deepEqual(calls,guides.map(([,href])=>href));
+  assert.deepEqual(opens,[]);assert.equal(h.requests.length,0);assert.deepEqual(h.read(),before);
 });

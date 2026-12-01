@@ -62,8 +62,22 @@ final class RedConnectLauncher {
         try {
             Uri uri = Uri.parse(raw);
             return "https".equals(uri.getScheme()) && uri.getUserInfo() == null
-                && uri.getPort() == -1 && (HOSTS.contains(uri.getHost()) || VMS.equals(uri.toString())) ? uri : null;
+                && uri.getPort() == -1 && (HOSTS.contains(uri.getHost()) || VMS.equals(raw) || isDonationGuide(raw)) ? uri : null;
         } catch (RuntimeException error) { return null; }
+    }
+
+    private static boolean isDonationGuide(String url) {
+        // Allow only the five public donation instructions, after a tap.
+        switch (url) {
+            case "https://www.soaam.net/donate-blood-certificate":
+            case "https://www.kclf.org/donate/participate/view/45784":
+            case "https://www.kwith.org/sub/02-givehair/3.php":
+            case "https://kmdp.or.kr/bulletin/notice.php?BoardMode=view&CURRENT_PAGE=1&UID=2356&UUID=ed09560efd84b89ebc6238399961860fb82b106731849e779ffc032cc0b14338":
+            case "https://childhoodcancer.or.kr/donation-card":
+                return true;
+            default:
+                return false;
+        }
     }
 
     private void openBrowser(Uri uri) {
