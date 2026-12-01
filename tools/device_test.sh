@@ -35,7 +35,6 @@ profile() {
 }
 # ABBA order limits drift while testing the same stored records after a real update.
 seed_baseline
-smoke baseline
 profile baseline 1
 adb install -r "$apk"
 profile candidate 1

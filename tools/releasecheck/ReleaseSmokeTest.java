@@ -82,6 +82,22 @@ public final class ReleaseSmokeTest extends Instrumentation {
                 + "r=>r.date==='2020-01-15'&&r.type==='whole');})()");
             findRenderers(result, app.getPackageName());
             sampleMemory(result, "dashboard");
+            js(web, "document.querySelector('nav [data-page=planner]').click()");
+            expectJs(web, "document.querySelector('.calendar-period #planner-date')?.type==='date'");
+            chooseDate(web, "2025-12-11");
+            if (!profileOnly) {
+                verifyNativePicker(web);
+                verifyResize(web);
+                verifyDateDetail(web);
+            } else {
+                sampleMemory(result, "simulatorIdle");
+                result.putString("calendarTapMedianMs", measureDateTaps(web));
+                sampleMemory(result, "simulator");
+            }
+            js(web, "document.querySelector('dialog[open]')?.close();"
+                + "document.querySelector('nav [data-page=records]').click()");
+            expectJs(web, "getComputedStyle(document.querySelector('.records-widgets')).rowGap==='12px'");
+            sampleMemory(result, "records");
             js(web, "document.querySelector('#settings-toggle').click()");
             expectJs(web, "document.querySelectorAll('#certificate-donation-guide a').length===5");
             if ("candidate".equals(mode)) {
@@ -91,21 +107,6 @@ public final class ReleaseSmokeTest extends Instrumentation {
                 expectJs(web, "document.querySelector('[data-action=demo]')");
             }
             sampleMemory(result, "settings");
-            js(web, "document.querySelector('nav [data-page=planner]').click()");
-            expectJs(web, "document.querySelector('.calendar-period #planner-date')?.type==='date'");
-            chooseDate(web, "2025-12-11");
-            sampleMemory(result, "simulatorIdle");
-            result.putString("calendarTapMedianMs", measureDateTaps(web));
-            sampleMemory(result, "simulator");
-            if (!profileOnly) {
-                verifyNativePicker(web);
-                verifyResize(web);
-                verifyDateDetail(web);
-            }
-            js(web, "document.querySelector('dialog[open]')?.close();"
-                + "document.querySelector('nav [data-page=records]').click()");
-            expectJs(web, "getComputedStyle(document.querySelector('.records-widgets')).rowGap==='12px'");
-            sampleMemory(result, "records");
             result.putString("optimizedWebSmokePassed", "true");
             result.putString("mode", mode);
             status = Activity.RESULT_OK;
@@ -127,7 +128,6 @@ public final class ReleaseSmokeTest extends Instrumentation {
             + "box.values['blood-note-v1']=JSON.stringify(state);"
             + "return JSON.parse(BloodNoteAndroid.writeSecureData(JSON.stringify(box))).ok===true;})()");
         if (!"true".equals(saved)) throw new AssertionError("Could not seed donation data");
-
     }
 
     private void addTestRecord(WebView web) throws Exception {
@@ -171,7 +171,7 @@ public final class ReleaseSmokeTest extends Instrumentation {
 
     private void tapDateInput(WebView web) throws Exception {
         JSONArray rect = new JSONArray(js(web, "(()=>{const input=document.querySelector('#planner-date');"
-            + "input.scrollIntoView({block:'center'});const r=input.getBoundingClientRect();"
+            + "input.scrollIntoView({block:'center',behavior:'instant'});const r=input.getBoundingClientRect();"
             + "return [(r.left+r.right)/2,(r.top+r.bottom)/2,innerWidth];})()"));
         int[] location = new int[2];
         int[] width = new int[1];
