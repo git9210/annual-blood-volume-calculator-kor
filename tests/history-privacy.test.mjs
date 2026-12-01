@@ -156,7 +156,6 @@ test('Total donation count uses all completed history, remains visible beside an
   h.click('delete-record',{id:'record-0'});assert.equal(count(),7);h.click('confirm-event-change');assert.equal(count(),6);
   h.run('undoAction()');assert.equal(count(),7);assert.equal(h.relaunch('#records').html().match(/data-record-total>(\d+)</)[1],'7');
   const empty=harness(0);assert.match(empty.html(),/data-record-total>0<\/strong>회/);
-  const saved=h.read();h.click('demo');h.click('records');h.click('delete-record',{id:h.run('state.records[0].id')});h.click('confirm-event-change');assert.deepEqual(h.read(),saved);
 });
 
 test('Rules submit previews changed values without a write, and cancelling preserves the draft',()=>{
@@ -198,10 +197,9 @@ test('Invalid rules never open confirmation or alter saved data; unchanged valid
   assert.match(h.elements.get('#dialog-content').innerHTML,/변경된 항목이 없습니다/);assert.deepEqual(h.read(),before);h.click('confirm-rules');assert.deepEqual(h.read().rules,before.rules);
 });
 
-test('Stale rules confirmation cannot overwrite a newer setting and demo confirmation does not persist',()=>{
+test('Stale rules confirmation cannot overwrite a newer setting',()=>{
   const h=harness(0,{hash:'#settings'}),before=h.read(),rules=engine.clone(before.rules);rules.cap=2500;submitRulesDraft(h,rules);
   h.run('state.rules.cap=2600');h.click('confirm-rules');assert.deepEqual(h.read(),before);assert.equal(h.run('state.rules.cap'),2600);assert.match(h.elements.get('#rules-save-feedback').textContent,/기준이 바뀌었습니다/);
-  h.click('close-dialog');h.click('demo');const real=JSON.stringify(h.read());submitRulesDraft(h,rules);h.click('confirm-rules');assert.equal(JSON.stringify(h.read()),real);h.click('demo');assert.equal(JSON.stringify(h.read()),real);
 });
 
 test('Calendar avoids unused eligibility work for past/completed/restricted cells, retaining labels and saved data',()=>{
@@ -253,18 +251,13 @@ test('Three offline themes save from the settings radio group and preserve all u
   }
   assert.equal(h.requests.length,0);
 });
-test('Theme input is allowlisted; failed writes and demo mode preserve the saved theme',()=>{
+test('Theme input is allowlisted; failed writes preserve the saved theme',()=>{
   const h=harness();h.theme('blood');const before=h.read();
   for(const theme of ['__proto__','constructor','<img src=x>',null,{},['blood']]){
     h.theme(theme);assert.deepEqual(h.read(),before);assert.equal(h.body.attributes['data-theme'],'blood');
   }
   h.storage.setItem=()=>{throw Error('full');};h.theme('pastel');
   assert.deepEqual(h.read(),before);assert.equal(h.body.attributes['data-theme'],'blood');
-  const demo=h.relaunch();demo.click('demo');demo.click('settings');
-  assert.match(demo.html(),/data-theme-option value="blood" checked disabled/);
-  demo.theme('pastel');assert.deepEqual(demo.read(),before);assert.equal(demo.body.attributes['data-theme'],'blood');
-  demo.click('demo');assert.equal(demo.body.attributes['data-theme'],'blood');
-  assert.equal(demo.requests.length,0);
 });
 test('Theme is included in encrypted backups; old or invalid-theme backups keep the current choice',async()=>{
   const h=harness();h.theme('pastel');const before=h.read();
@@ -368,11 +361,9 @@ test('Failed record writes preserve history while the today header and balance r
   assert.deepEqual(h.read(),saved);
 });
 
-test('Demo, record editing and undo keep the today reference and preserve the real saved data',()=>{
+test('Record editing and undo keep the today reference and preserve the real saved data',()=>{
   const initial={...fixture(2),calculationAnchor:{mode:'custom',customDate:'2025-06-07'}};
   const h=harness(2,{savedState:initial});const saved=h.read();
-  h.click('demo');assert.equal(h.run('anchorDate()'),'2026-10-18');assert.deepEqual(h.read(),saved);
-  h.click('demo');assert.equal(h.run('anchorDate()'),'2026-10-18');
   h.click('delete-record',{id:'record-0'});h.click('confirm-event-change');h.run('undoAction()');
   assert.deepEqual(h.read(),saved);assert.equal(h.relaunch().run('anchorDate()'),'2026-10-18');
 });
@@ -402,8 +393,6 @@ test('Restriction reasons/dates survive encrypted export, restoration and relaun
   await h.run(`restoreBackup({size:1000,text:async()=>${JSON.stringify(encrypted)}})`);
   await h.password('valid-test-password');assert.match(h.elements.get('#dialog-content').innerHTML,/헌혈 제한 기간 <strong>1건/);
   h.elements.get('#confirm-restore').onclick();assert.deepEqual(h.read(),saved);assert.deepEqual(h.relaunch().read(),saved);
-  h.click('demo');h.run("change(()=>{state.restrictions=[{id:'demo',start:'2026-10-01',end:'2026-10-02',reason:''}];})");
-  assert.deepEqual(h.read(),saved);h.click('demo');assert.deepEqual(h.read(),saved);assert.equal(h.requests.length,0);
 });
 
 test('201 records are reachable once across 41 pages of five; paging and filtering never change saved history',()=>{
@@ -458,7 +447,7 @@ test('Decorative headings and date selector disappear while today and settings r
   h.click('dashboard');assert.doesNotMatch(h.html(),/anchor-mode|anchor-date|dashboard-controls/);
   assert.equal(h.run('anchorDate()'),'2026-10-18');
   assert.match(readFileSync(new URL('index.html',assets),'utf8'),/<strong id="date-label"><\/strong>/);
-  h.click('settings');assert.match(h.html(),/계산 기준과 보관/);assert.match(h.html(),/안드로이드 4.5.6/);
+  h.click('settings');assert.match(h.html(),/계산 기준과 보관/);assert.match(h.html(),/안드로이드 4.5.7/);
   assert.equal(h.requests.length,0);
 });
 
@@ -469,7 +458,7 @@ test('App updates are manual, separate from holiday consent and never mutate rec
   for(const page of ['dashboard','planner','records','settings'])h.click(page);
   assert.equal(updates,0);assert.equal(h.requests.length,0);
   assert.match(h.html(),/data-action="check-update"/);
-  assert.match(h.html(),/현재 v4.5.6/);
+  assert.match(h.html(),/현재 v4.5.7/);
   assert.match(h.html(),/데이터 사용 안내에 동의/);
   assert.match(h.html(),/보안 설정·앱 설치 제한/);
   assert.match(h.html(),/이용자 본인의 판단과 책임/);
@@ -479,13 +468,9 @@ test('App updates are manual, separate from holiday consent and never mutate rec
   const reopened=h.relaunch();assert.deepEqual(reopened.read(),saved);assert.equal(reopened.requests.length,0);
 });
 
-test('Demo and absent Android update bridge do not start update work or alter saved data',()=>{
-  const h=harness(2);let updates=0;
-  h.window.BloodNoteAndroid.requestAppUpdate=()=>updates++;
-  const saved=h.read();h.click('demo');h.click('settings');
-  assert.match(h.html(),/data-action="check-update" disabled/);
-  h.click('check-update');assert.equal(updates,0);assert.deepEqual(h.read(),saved);
-  h.click('demo');delete h.window.BloodNoteAndroid.requestAppUpdate;
+test('An absent Android update bridge does not start update work or alter saved data',()=>{
+  const h=harness(2),saved=h.read();
+  h.click('settings');delete h.window.BloodNoteAndroid.requestAppUpdate;
   h.click('check-update');assert.match(h.elements.get('#toast').innerHTML,/업데이트 기능을 열지 못했습니다/);
   assert.deepEqual(h.read(),saved);assert.equal(h.requests.length,0);
 });
@@ -659,7 +644,7 @@ test('Missing or unsafe remembered pages fall back safely; failed navigation wri
   assert.equal(h.read().records.length,3);assert.equal(h.requests.length,0);
 });
 
-test('Last-screen preference survives encrypted backup, restore, Activity recreation and isolated demo browsing',async()=>{
+test('Last-screen preference survives encrypted backup, restore, Activity recreation',async()=>{
   const h=harness(3,{hash:''});h.click('settings');h.change('start-page','last');h.click('planner');
   h.click('export-backup');await h.password('valid-test-password');
   const encrypted=h.exports[0].text;
@@ -671,8 +656,6 @@ test('Last-screen preference survives encrypted backup, restore, Activity recrea
   assert.equal(h.read().startPage,'last');assert.equal(h.read().lastPage,'settings');
   assert.deepEqual(h.read().records,exported.records);assert.equal(h.relaunch().run('page'),'settings');
   const restored=h.relaunch('#records');assert.equal(restored.run('page'),'records');assert.equal(restored.read().lastPage,'records');
-  h.click('planner');const saved=h.read();h.click('demo');h.click('records');h.click('settings');
-  h.change('start-page','last');assert.deepEqual(h.read(),saved);assert.equal(h.relaunch().run('page'),'planner');
   assert.equal(h.requests.length,0);
 });
 
@@ -689,7 +672,6 @@ test('Missing, invalid and failed start-page preferences preserve records and us
   assert.equal(h.run('state.startPage'),'planner');assert.equal(h.relaunch().run('page'),'planner');
   assert.match(h.elements.get('#toast').innerHTML,/저장하지 못했습니다/);
   h.storage.setItem=write;h.change('start-page','invalid');assert.deepEqual(h.read(),saved);
-  h.click('demo');h.change('start-page','records');h.click('demo');assert.deepEqual(h.read(),saved);
 });
 
 test('Start-page preference crosses encrypted backup and restore; pending undo cannot revert a later choice',async()=>{
@@ -803,9 +785,6 @@ test('Legacy display settings default on; invalid values and failed writes canno
   assert.deepEqual(h.read(),saved);assert.equal(h.run("displayEnabled('balanceHighlight')"),true);
   assert.match(h.elements.get('#toast').innerHTML,/저장하지 못했습니다/);
   h.storage.setItem=write;h.display('unrecognized',false);h.display('balanceHighlight','false');assert.deepEqual(h.read(),saved);
-  h.click('demo');assert.equal(h.run("displayEnabled('recordHighlight')"),false);
-  h.click('settings');assert.match(h.html(),/data-display-option="recordHighlight"[^>]*disabled/);
-  h.display('recordHighlight',true);h.click('demo');assert.deepEqual(h.read(),saved);
   h.click('delete-record',{id:'record-0'});h.click('confirm-event-change');h.click('settings');h.display('balanceHighlight',false);
   assert.equal(h.run('undoAction'),undefined);assert.equal(h.read().records.length,1);
   const reopened=h.relaunch();assert.deepEqual(reopened.read().displayOptions,{recordHighlight:false,balanceHighlight:false});
@@ -891,7 +870,6 @@ test('Appearance settings can disable the badge before the first award without s
   h.click('pick-milestone',{id:'none'});assert.equal(h.relaunch('#dashboard').read().milestoneBadge,'none');
   const noScan=h.run(`displayedMilestone({milestoneBadge:'none',get records(){throw Error('Do not inspect history for hidden badges')}})`);
   assert.equal(noScan,null);
-  h.click('demo');h.click('settings');h.click('view-milestones');assert.equal(h.elements.get('#dialog').open,false);assert.equal(h.read().milestoneBadge,'none');
 });
 
 test('Screen editing is offered on all three content pages and requires current-page confirmation',()=>{
@@ -903,7 +881,6 @@ test('Screen editing is offered on all three content pages and requires current-
     h.click('close-dialog');assert.deepEqual(h.read(),before);
   }
   h.click('dashboard');h.click('layout-request');h.click('settings');h.click('layout-begin',{layoutPage:'dashboard'});assert.equal(h.run('screenEditor'),null);
-  h.click('close-dialog');h.run('toggleDemo()');h.click('layout-request');assert.equal(h.run('screenEditor'),null);assert.deepEqual(h.read(),before);
 });
 test('Draft widget moves never save records; cancel/back restore order and each page saves independently across restart',()=>{
   const h=harness(3),before=h.read(),ids=()=>[...h.html().matchAll(/data-layout-id="([^"]+)"/g)].map(m=>m[1]);
@@ -961,15 +938,14 @@ test('Reset restores only the selected screen, preserves donation data/settings 
   const restored=JSON.parse(await backupCrypto.decryptBackup(JSON.parse(reopened.exports[0].text),'safe-backup-password'));
   assert.deepEqual(restored,reopened.read());assert.equal(h.requests.length+reopened.requests.length,0);
 });
-test('A failed layout reset leaves the saved layout intact and can be retried, while demo and unreadable storage cannot reset',()=>{
+test('A failed layout reset leaves the saved layout intact and can be retried and unreadable storage cannot reset',()=>{
   const saved={...fixture(2),screenLayouts:{dashboard:[...screenLayout.layoutOrder('dashboard')].reverse()}},h=harness(2,{savedState:saved,hash:'#dashboard'}),before=h.read();
   h.click('layout-request');h.click('layout-reset-request',{layoutPage:'dashboard'});
   const write=h.storage.setItem;h.storage.setItem=()=>{throw Error('full');};h.click('layout-reset-confirm',{layoutPage:'dashboard'});
   assert.deepEqual(h.read(),before);assert.equal(h.elements.get('#dialog').open,true);assert.equal(h.run('layoutPrompt.kind'),'reset');
   h.storage.setItem=write;h.click('layout-reset-confirm',{layoutPage:'dashboard'});assert.deepEqual(h.read().records,before.records);
   const reset=h.read();h.click('layout-reset-confirm',{layoutPage:'dashboard'});assert.deepEqual(h.read(),reset);
-  h.click('demo');h.click('layout-request');h.click('layout-reset-request',{layoutPage:'dashboard'});h.click('layout-reset-confirm',{layoutPage:'dashboard'});assert.deepEqual(h.read(),reset);
-  h.click('demo');h.run('storageFailed=true');h.click('layout-request');h.click('layout-reset-confirm',{layoutPage:'dashboard'});assert.deepEqual(h.read(),reset);
+  h.run('storageFailed=true');h.click('layout-request');h.click('layout-reset-confirm',{layoutPage:'dashboard'});assert.deepEqual(h.read(),reset);
 });
 test('Encrypted backups retain both saved layouts; restoring an old backup preserves existing screen preferences',async()=>{
   const saved={...fixture(2),screenLayouts:{dashboard:screenLayout.layoutOrder('dashboard').reverse(),planner:screenLayout.layoutOrder('planner').reverse()}};
@@ -1120,10 +1096,9 @@ test('Confirmed default reset shows all widgets on that screen only, and failed 
   assert.deepEqual(h.read().screenLayouts.planner,before.screenLayouts.planner);assert.deepEqual(h.read().records,before.records);
   assert.deepEqual(h.relaunch().read(),h.read());assert.equal(h.requests.length,0);
 });
-test('Hidden choices ignore stale actions outside editing, unknown IDs, example mode and unreadable storage',()=>{
+test('Hidden choices ignore stale actions outside editing, unknown IDs and unreadable storage',()=>{
   const h=harness(2),before=h.read();for(const action of ['layout-hide','layout-show'])for(const id of ['balance','calendar','<script>'])h.click(action,{id});assert.deepEqual(h.read(),before);
-  h.click('dashboard');h.click('demo');h.click('layout-request');h.click('layout-begin',{layoutPage:'dashboard'});h.click('layout-hide',{id:'balance'});assert.deepEqual(h.read(),before);
-  h.click('demo');h.run('storageFailed=true');h.click('layout-request');h.click('layout-begin',{layoutPage:'dashboard'});h.click('layout-hide',{id:'balance'});assert.deepEqual(h.read(),before);assert.equal(h.requests.length,0);
+  h.run('storageFailed=true');h.click('layout-request');h.click('layout-begin',{layoutPage:'dashboard'});h.click('layout-hide',{id:'balance'});assert.deepEqual(h.read(),before);assert.equal(h.requests.length,0);
 });
 test('Hidden calendar and next-date widgets skip their expensive render calculations until the editor needs a preview',()=>{
   const saved={...fixture(2),screenHidden:{dashboard:['next'],planner:['calendar','annual']}};
@@ -1193,8 +1168,7 @@ test('Record actions form four ordered entries and the issuance button launches 
   let launches=0;h.window.BloodNoteAndroid.requestDonationService=()=>launches++;
   h.click('records');assert.equal(launches,0);h.click('issue-certificate');assert.equal(launches,1);assert.deepEqual(h.read(),before);
   h.window.BloodNoteAndroid.requestDonationService=()=>{throw Error('unavailable')};h.click('issue-certificate');assert.match(h.elements.get('#toast').innerHTML,/열지 못했습니다/);assert.deepEqual(h.read(),before);
-  h.window.BloodNoteAndroid.requestDonationService=()=>launches++;h.click('demo');h.click('records');
-  assert.match(h.html(),/data-action="issue-certificate" disabled/);h.click('issue-certificate');assert.equal(launches,1);assert.deepEqual(h.read(),before);assert.equal(h.requests.length,0);
+  assert.equal(h.requests.length,0);
 });
 
 test('Compact four-type totals count all completed records, ignore plans and filtering, and follow delete/undo',()=>{
@@ -1227,12 +1201,10 @@ test('Header reservation starts Red Connect; certificate service preference rema
   const green=harness(0,{savedState:{...fixture(0),theme:'initial'}});assert.equal(green.body.attributes['data-theme'],'initial');
 });
 
-test('Service preferences allow only known values, roll back failed writes, and cannot change in demo mode',()=>{
+test('Service preferences allow only known values and roll back failed writes',()=>{
   const h=harness(2);h.service('browser');const before=h.read();
   for(const value of ['__proto__','constructor','https://example.com',null,{},['redconnect']]){h.service(value);assert.deepEqual(h.read(),before);}
   h.storage.setItem=()=>{throw Error('full');};h.service('redconnect');assert.deepEqual(h.read(),before);assert.equal(h.run('donationServiceOf(state)'),'browser');
-  const demo=h.relaunch();demo.click('demo');demo.click('settings');assert.match(demo.html(),/data-donation-service value="browser" checked disabled/);
-  demo.service('redconnect');assert.deepEqual(demo.read(),before);assert.equal(demo.requests.length,0);
 });
 
 test('Encrypted backup round-trips the service choice and legacy backups retain an existing selection',async()=>{
@@ -1297,11 +1269,10 @@ test('VMS link routes through native consent, with a cancellable warning and exa
   assert.deepEqual(h.read(),before);assert.equal(h.requests.length,0);
 });
 
-test('Volunteer summary appears only at the bottom of donation history and demo hours cannot change real records',()=>{
+test('Volunteer summary appears only at the bottom of donation history',()=>{
   const h=harness(2),before=h.read();assert.deepEqual(volunteerHours(h),{total:8,year:0});
   for(const page of ['dashboard','planner','settings']){h.click(page);assert.doesNotMatch(h.html(),/id="volunteer-title"/);}
-  h.click('demo');h.click('records');assert.deepEqual(volunteerHours(h),{total:24,year:20});assert.deepEqual(h.read(),before);
-  h.click('demo');h.click('records');assert.deepEqual(volunteerHours(h),{total:8,year:0});assert.deepEqual(h.read(),before);assert.equal(h.requests.length,0);
+  h.click('records');assert.deepEqual(volunteerHours(h),{total:8,year:0});assert.deepEqual(h.read(),before);assert.equal(h.requests.length,0);
 });
 
 test('Questionnaire and qualification links have the same exact destination; external links route to native consent or a cancelable browser warning',()=>{
@@ -1352,7 +1323,6 @@ test('Sort choices survive encrypted backup; legacy backups, failed writes and i
  const legacy={...before};delete legacy.listSort;h.run(`confirmBackupRestore(validateState(${JSON.stringify(legacy)}))`);h.elements.get('#confirm-restore').onclick();assert.deepEqual(h.read(),before);
  for(const [key,value] of [['plans','<script>'],['constructor','newest'],['plans',null]]){h.sort(key,value);assert.deepEqual(h.read(),before);}
  h.storage.setItem=()=>{throw Error('full');};h.sort('plans','oldest');assert.deepEqual(h.read(),before);
- const demo=h.relaunch();demo.click('demo');demo.sort('plans','oldest');assert.deepEqual(demo.read(),before);assert.equal(h.requests.length+demo.requests.length,0);
 });
 
 test('Fresh-install welcome is marked before display and never repeats after close, relaunch or backup restore',()=>{
@@ -1436,13 +1406,12 @@ test('Past restriction entry uses the same short label at zero or nonzero counts
  }
 });
 
-test('Only the header icon follows saved themes; launcher changes are never requested, including demo and relaunch',()=>{
+test('Only the header icon follows saved themes; launcher changes are never requested, including after relaunch',()=>{
  const h=harness(2,{savedState:{...fixture(2),theme:'initial'}}),original=h.read(),calls=[];
  h.window.BloodNoteAndroid.requestLauncherIcon=theme=>calls.push(theme);
  h.click('settings');assert.equal(h.elements.get('#brand-icon').src,'./brand-initial.webp');assert.deepEqual(calls,[]);
  for(const page of ['dashboard','planner','records','settings'])h.click(page);assert.deepEqual(calls,[]);
  h.theme('pastel');assert.equal(h.elements.get('#brand-icon').src,'./brand-pastel.webp');assert.deepEqual(calls,[]);
- h.click('demo');h.click('settings');h.theme('blood');assert.equal(h.elements.get('#brand-icon').src,'./brand-pastel.webp');assert.deepEqual(calls,[]);h.click('demo');
  const restart=h.relaunch();assert.equal(restart.elements.get('#brand-icon').src,'./brand-pastel.webp');assert.deepEqual(restart.read(),h.read());
  const saved=h.read();delete saved.theme;delete original.theme;assert.deepEqual(saved,original);assert.equal(h.requests.length+restart.requests.length,0);
 });
@@ -1509,7 +1478,7 @@ test('Dashboard folds save immediately and survive a fresh app launch, navigatio
     h.fold('next',true);h.run('render()');assert.deepEqual(openStates(),[true,true,false,false]);
     h.click('planner');assert.equal(h.elements.get('#restriction-periods').open,true);assert.equal(h.elements.get('#long-term-plans').open,true);
     assert.equal(writes,6);const stored=h.read();delete stored.dashboardSections;delete stored.plannerSections;assert.deepEqual(stored,before);assert.equal(h.requests.length,0);
-    h.click('dashboard');assert.equal(h.relaunch('#dashboard').run("sectionIds.slice(0,4).map(id=>document.querySelector('#'+id).open)").join(','),'true,true,false,false');
+    h.click('dashboard');assert.equal(h.relaunch('#dashboard').run("['next','upcoming','releases','recent'].map(id=>document.querySelector('#dashboard-'+id).open)").join(','),'true,true,false,false');
   }
 });
 
@@ -1518,7 +1487,6 @@ test('Dashboard fold restoration ignores stale memory and invalid preferences wi
   assert.deepEqual(h.read().dashboardSections,{next:false,recent:true});
   assert.equal(h.elements.get('#dashboard-next').open,false);assert.equal(h.elements.get('#dashboard-upcoming').open,true);assert.equal(h.elements.get('#dashboard-releases').open,true);
   let writes=0;const save=h.storage.setItem;h.storage.setItem=(...args)=>{writes++;save(...args);};
-  h.run("sectionOpen.set('dashboard-next',true);sectionOpen.set('dashboard-recent',false);render();");
   assert.equal(h.elements.get('#dashboard-next').open,false);assert.equal(h.elements.get('#dashboard-recent').open,true);
   for(const id of ['next','upcoming','releases','recent'])h.events['#app:toggle:capture']({target:h.elements.get('#dashboard-'+id)});
   assert.equal(writes,0);assert.equal(h.requests.length,0);
@@ -1536,12 +1504,10 @@ test('Failed dashboard fold writes restore the saved display; detached or unrela
   assert.equal(h.relaunch('#dashboard').elements.get('#dashboard-recent').open,false);assert.equal(h.requests.length,0);
 });
 
-test('Demo and screen-editor previews cannot overwrite real dashboard folds or trigger record undo',()=>{
+test('Screen-editor previews cannot overwrite real dashboard folds or trigger record undo',()=>{
   const h=harness(2,{hash:'#dashboard'});h.fold('upcoming',false);const before=h.read();
   h.click('layout-request');h.click('layout-begin',{layoutPage:'dashboard'});h.fold('upcoming',true);assert.deepEqual(h.read(),before);
   h.click('layout-cancel');assert.equal(h.elements.get('#dashboard-upcoming').open,false);
-  h.click('demo');h.fold('upcoming',true);h.fold('recent',false);assert.deepEqual(h.read(),before);
-  h.click('demo');assert.equal(h.elements.get('#dashboard-upcoming').open,false);assert.equal(h.elements.get('#dashboard-recent').open,true);
   h.click('delete-record',{id:'record-0'});h.click('confirm-event-change');assert.equal(h.run('typeof undoAction'),'function');h.fold('recent',false);assert.equal(h.run('undoAction'),null);
   assert.equal(h.read().records.length,1);assert.equal(h.read().dashboardSections.recent,false);assert.equal(h.requests.length,0);
 });
@@ -1580,7 +1546,6 @@ test('Planner fold validation preserves default-closed lists, ignores invalid or
   const h=harness(0,{hash:'#planner',savedState:{...fixture(0),plannerSections:{plans:true,restrictions:'true',unknown:true}}});
   assert.deepEqual(h.read().plannerSections,{plans:true});
   assert.equal(h.elements.get('#long-term-plans').open,true);assert.equal(h.elements.get('#restriction-periods').open,false);
-  h.run("sectionOpen.set('long-term-plans',false);sectionOpen.set('restriction-periods',true);render();");
   assert.equal(h.elements.get('#long-term-plans').open,true);assert.equal(h.elements.get('#restriction-periods').open,false);
   let writes=0;const save=h.storage.setItem;h.storage.setItem=(...args)=>{writes++;save(...args);};
   h.run('let foldRenderCalls=0;const renderBeforeFold=render;render=(...args)=>{foldRenderCalls++;return renderBeforeFold(...args);};');
@@ -1607,14 +1572,12 @@ test('Failed planner fold saves restore the last display, while detached nodes a
   }
 });
 
-test('Planner screen editing and demo previews preserve real folds through hide, restore, reorder and save',()=>{
+test('Planner screen editing preserve real folds through hide, restore, reorder and save',()=>{
   const h=harness(2,{hash:'#planner'});h.fold('long-term-plans',true);h.fold('restriction-periods',true);const before=h.read();
   h.click('layout-request');h.click('layout-begin',{layoutPage:'planner'});h.fold('long-term-plans',false);h.fold('restriction-periods',false);
   assert.deepEqual(h.read(),before);h.click('layout-hide',{id:'plans'});h.click('layout-show',{id:'plans'});h.click('layout-down',{id:'restrictions'});h.click('layout-save');
   assert.equal(h.elements.get('#long-term-plans').open,true);assert.equal(h.elements.get('#restriction-periods').open,true);assert.deepEqual(h.read().plannerSections,before.plannerSections);
   const restarted=h.relaunch('#planner');assert.equal(restarted.elements.get('#long-term-plans').open,true);assert.equal(restarted.elements.get('#restriction-periods').open,true);
-  const saved=h.read();h.click('demo');h.click('planner');h.fold('long-term-plans',false);h.fold('restriction-periods',false);assert.deepEqual(h.read(),saved);
-  h.click('demo');h.click('planner');assert.equal(h.elements.get('#long-term-plans').open,true);assert.equal(h.elements.get('#restriction-periods').open,true);
   h.click('delete-record',{id:'record-0'});h.click('confirm-event-change');assert.equal(h.run('typeof undoAction'),'function');h.fold('long-term-plans',false);assert.equal(h.run('undoAction'),null);
   assert.equal(h.read().records.length,1);assert.equal(h.read().plannerSections.plans,false);assert.equal(h.requests.length,0);
 });
@@ -1824,11 +1787,20 @@ test('Statistics follow record edits, delete/undo and restored history without r
   const restarted=h.relaunch('#records');restarted.click('record-statistics');assert.deepEqual(statisticsTotals(restarted),{count:4,hours:16});assert.deepEqual(restarted.read(),before);assert.equal(h.requests.length+restarted.requests.length,0);
 });
 
-test('The statistics entry follows its counts widget visibility and demo statistics never change saved history',()=>{
+test('The statistics entry follows its counts widget visibility',()=>{
   const h=harness(0,{savedState:statisticsFixture()}),before=h.read();h.click('layout-request');h.click('layout-begin',{layoutPage:'records'});h.click('record-statistics');assert.equal(h.elements.get('#dialog').open,false);
   h.click('layout-hide',{id:'counts'});h.click('layout-save');assert.doesNotMatch(h.html(),/data-action="record-statistics"/);
   h.click('layout-request');h.click('layout-begin',{layoutPage:'records'});h.click('layout-show',{id:'counts'});h.click('layout-save');assert.match(h.html(),/data-action="record-statistics"/);
-  const saved=h.read();h.click('demo');h.click('records');h.click('record-statistics');assert.deepEqual(statisticsTotals(h),{count:5,hours:20});assert.deepEqual(h.read(),saved);h.click('close-dialog');h.click('demo');h.click('records');h.click('record-statistics');assert.deepEqual(statisticsTotals(h),{count:4,hours:16});assert.deepEqual(h.read().records,before.records);assert.equal(h.requests.length,0);
+  h.click('records');h.click('record-statistics');assert.deepEqual(statisticsTotals(h),{count:4,hours:16});assert.deepEqual(h.read().records,before.records);assert.equal(h.requests.length,0);
+});
+
+test('Settings has no sample-mode control and a stale sample action leaves real records intact',()=>{
+  const h=harness(2,{hash:'#settings'}),before=h.read();
+  assert.doesNotMatch(h.html(),/예시로 둘러보기|data-action="demo"/);
+  assert.doesNotMatch(readFileSync(new URL('index.html',assets),'utf8'),/id="demo-banner"/);
+  h.click('demo');
+  assert.equal(h.run('page'),'settings');
+  assert.deepEqual(h.read(),before);
 });
 
 test('Donation guides render last in settings and open only the exact five links via user consent',()=>{

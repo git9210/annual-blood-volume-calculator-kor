@@ -6,6 +6,7 @@ import android.app.UiAutomation;
 import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Debug;
 import android.os.ParcelFileDescriptor;
@@ -18,19 +19,32 @@ import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.webkit.WebView;
 import org.json.JSONArray;
-import java.io.InputStream;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Verifies the signed APK without loading any app-internal or AndroidX test classes. */
 public final class ReleaseSmokeTest extends Instrumentation {
-    private boolean baseline;
+    private String mode;
+    private boolean profileOnly;
+    private boolean warmOnly;
+    private final Set<Integer> rendererPids = new LinkedHashSet<>();
+    private static final Pattern PROCESS = Pattern.compile("ProcessRecord\\{[^ }]+\\s+(\\d+):");
+    private static final Pattern TOTAL_ROW = Pattern.compile("(?m)^\\s+TOTAL\\s+([0-9,]+)\\b");
+    private static final Pattern TOTAL_PSS = Pattern.compile("TOTAL PSS:\\s*([0-9,]+)");
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
-        baseline = "baseline".equals(args.getString("version"));
+        mode = args.getString("version");
+        profileOnly = "true".equals(args.getString("profileOnly"));
+        warmOnly = "true".equals(args.getString("warmOnly"));
         start();
     }
 
@@ -50,31 +64,50 @@ public final class ReleaseSmokeTest extends Instrumentation {
             if (web == null) throw new IllegalStateException("Missing app WebView");
             expectJs(web, "document.querySelector('#app .balance-card') && typeof window.bloodNoteHandleBack==='function'");
             js(web, "document.querySelector('dialog[open]')?.close()");
-            if (baseline) addTestRecord(web);
-            expectJs(web, "(()=>{const box=JSON.parse(BloodNoteAndroid.readSecureData());"
-                + "return JSON.parse(JSON.parse(box.data).values['blood-note-v1']).records.some("
-                + "r=>r.date==='2020-01-15'&&r.type==='whole');})()");
-            js(web, "document.querySelector('nav [data-page=planner]').click()");
-            if (baseline) selectDecember2025(web);
-            else {
-                expectJs(web, "document.querySelector('.calendar-period #planner-date')?.type==='date' && "
-                    + "!document.querySelector('#sim-date,[data-action=calendar-date]')");
-                chooseDate(web, "2025-12-11");
+            if (warmOnly) {
+                result.putString("warmLaunch", "true");
+                status = Activity.RESULT_OK;
+                return;
             }
+            if ("seed".equals(mode)) {
+                addTestRecord(web);
+                seedBenchData(web);
+                result.putString("seeded", "true");
+                status = Activity.RESULT_OK;
+                return;
+            }
+            // Verify disk persistence after a fresh process launch and again after the in-place update.
+            expectJs(web, "(()=>{const box=JSON.parse(BloodNoteAndroid.readSecureData());"
+                + "const records=JSON.parse(JSON.parse(box.data).values['blood-note-v1']).records;return records.length===203 && records.some("
+                + "r=>r.date==='2020-01-15'&&r.type==='whole');})()");
+            findRenderers(result, app.getPackageName());
+            sampleMemory(result, "dashboard");
+            js(web, "document.querySelector('#settings-toggle').click()");
+            expectJs(web, "document.querySelectorAll('#certificate-donation-guide a').length===5");
+            if ("candidate".equals(mode)) {
+                expectJs(web, "!document.querySelector('[data-action=demo],#demo-banner')"
+                    + "&& !document.querySelector('#app').textContent.includes('예시로 둘러보기')");
+            } else {
+                expectJs(web, "document.querySelector('[data-action=demo]')");
+            }
+            sampleMemory(result, "settings");
+            js(web, "document.querySelector('nav [data-page=planner]').click()");
+            expectJs(web, "document.querySelector('.calendar-period #planner-date')?.type==='date'");
+            chooseDate(web, "2025-12-11");
+            sampleMemory(result, "simulatorIdle");
             result.putString("calendarTapMedianMs", measureDateTaps(web));
-            result.putInt("hostMedianPssKiB", sampleHostMemory());
-            if (!baseline) {
+            sampleMemory(result, "simulator");
+            if (!profileOnly) {
                 verifyNativePicker(web);
                 verifyResize(web);
                 verifyDateDetail(web);
             }
-            if (!baseline) {
-                js(web, "document.querySelector('dialog[open]')?.close();"
-                    + "document.querySelector('nav [data-page=records]').click()");
-                expectJs(web, "getComputedStyle(document.querySelector('.records-widgets')).rowGap==='12px'");
-            }
+            js(web, "document.querySelector('dialog[open]')?.close();"
+                + "document.querySelector('nav [data-page=records]').click()");
+            expectJs(web, "getComputedStyle(document.querySelector('.records-widgets')).rowGap==='12px'");
+            sampleMemory(result, "records");
             result.putString("optimizedWebSmokePassed", "true");
-            result.putString("mode", baseline ? "baseline" : "candidate");
+            result.putString("mode", mode);
             status = Activity.RESULT_OK;
         } catch (Throwable error) {
             result.putString("failure", Log.getStackTraceString(error));
@@ -85,6 +118,18 @@ public final class ReleaseSmokeTest extends Instrumentation {
         }
     }
 
+    // Only the disposable CI emulator receives this fixed fixture, before either APK is measured.
+    private void seedBenchData(WebView web) throws Exception {
+        String saved = js(web, "(()=>{const box=JSON.parse(JSON.parse(BloodNoteAndroid.readSecureData()).data);"
+            + "const state=JSON.parse(box.values['blood-note-v1']);"
+            + "for(let i=0;i<202;i++){const date=new Date(Date.UTC(2018,0,5+i*14)).toISOString().slice(0,10);"
+            + "state.records.push({id:'benchmark-'+i,date,type:i%4?'mixed':'plasma'});}"
+            + "box.values['blood-note-v1']=JSON.stringify(state);"
+            + "return JSON.parse(BloodNoteAndroid.writeSecureData(JSON.stringify(box))).ok===true;})()");
+        if (!"true".equals(saved)) throw new AssertionError("Could not seed donation data");
+
+    }
+
     private void addTestRecord(WebView web) throws Exception {
         js(web, "document.querySelector('nav [data-page=records]').click()");
         expectJs(web, "document.querySelector('#app [data-action=add-record]')");
@@ -93,17 +138,6 @@ public final class ReleaseSmokeTest extends Instrumentation {
         js(web, "(()=>{const form=document.querySelector('#event-form');"
             + "form.elements.date.value='2020-01-15';form.elements.type.value='whole';form.requestSubmit();})()");
         expectJs(web, "!document.querySelector('dialog[open]')");
-    }
-
-    private void selectDecember2025(WebView web) throws Exception {
-        js(web, "document.querySelector('[data-action=calendar-date]').click()");
-        expectJs(web, "document.querySelector('#calendar-picker-apply')");
-        js(web, "document.querySelector('[data-action=calendar-picker-part][data-part=year]').click();"
-            + "document.querySelector('[data-action=calendar-picker-value][data-value=\"2025\"]').click();"
-            + "document.querySelector('[data-action=calendar-picker-part][data-part=month]').click();"
-            + "document.querySelector('[data-action=calendar-picker-value][data-value=\"12\"]').click();"
-            + "document.querySelector('#calendar-picker-apply').click()");
-        expectJs(web, "document.querySelector('[data-calendar-date=\"2025-12-11\"]') && !document.querySelector('dialog[open]')");
     }
 
     private void chooseDate(WebView web, String date) throws Exception {
@@ -189,17 +223,91 @@ public final class ReleaseSmokeTest extends Instrumentation {
         return js(web, "window.releaseTapMedian");
     }
 
-    private static int sampleHostMemory() {
-        int[] samples = new int[7];
+    private void findRenderers(Bundle result, String host) throws Exception {
+        String services = shell("dumpsys activity services " + host);
+        boolean owned = false;
+        for (String line : services.split("\\n")) {
+            if (line.trim().startsWith("* ServiceRecord{")) {
+                owned = line.contains(host + "/") && line.contains("SandboxedProcessService");
+            } else if (owned && line.trim().startsWith("app=ProcessRecord{")) {
+                Matcher m = PROCESS.matcher(line);
+                if (m.find()) rendererPids.add(Integer.valueOf(m.group(1)));
+            }
+        }
+        if (rendererPids.isEmpty()) {
+            String processes = shell("dumpsys activity processes " + host);
+            for (String line : processes.split("\\n")) {
+                if (!line.contains("Isolated #") || !line.contains("SandboxedProcessService")) continue;
+                Matcher m = PROCESS.matcher(line);
+                if (m.find()) rendererPids.add(Integer.valueOf(m.group(1)));
+            }
+            // A single isolated WebView on this dedicated emulator also identifies its renderer.
+            if (rendererPids.size() > 1) rendererPids.clear();
+            if (rendererPids.isEmpty()) {
+                Set<Integer> seen = new LinkedHashSet<>();
+                StringBuilder diagnostic = new StringBuilder();
+                for (String line : shell("ps -A").split("\\n")) {
+                    if (!line.contains("webview") && !line.contains("sandboxed_process")) continue;
+                    diagnostic.append(line).append('\n');
+                    String[] fields = line.trim().split("\\s+");
+                    if (line.contains(":sandboxed_process") && fields.length > 1) seen.add(Integer.valueOf(fields[1]));
+                }
+                if (seen.size() == 1) rendererPids.addAll(seen);
+                else result.putString("rendererProcesses", diagnostic.toString());
+            }
+        }
+        result.putString("rendererPids", rendererPids.toString());
+        if (rendererPids.isEmpty()) {
+            result.putString("webViewProvider", shell("dumpsys webviewupdate").trim());
+            StringBuilder lines = new StringBuilder();
+            for (String line : services.split("\\n"))
+                if (line.contains("SandboxedProcessService")) lines.append(line).append('\n');
+            result.putString("rendererServices", lines.toString());
+        }
+    }
+
+    private int rendererPss(Bundle result, int pid) throws Exception {
+        String dump = shell("dumpsys meminfo --local " + pid);
+        Matcher match = TOTAL_PSS.matcher(dump);
+        if (match.find()) return Integer.parseInt(match.group(1).replace(",", ""));
+        match = TOTAL_ROW.matcher(dump);
+        if (match.find()) return Integer.parseInt(match.group(1).replace(",", ""));
+        // Fall back if this system image does not print local per-process totals.
+        String local = shell("dumpsys meminfo " + pid);
+        match = TOTAL_PSS.matcher(local);
+        if (match.find()) return Integer.parseInt(match.group(1).replace(",", ""));
+        match = TOTAL_ROW.matcher(local);
+        if (match.find()) return Integer.parseInt(match.group(1).replace(",", ""));
+        result.putString("rendererMeminfo", (dump + local).substring(0, Math.min(1800, dump.length() + local.length())));
+        return 0;
+    }
+
+    private void sampleMemory(Bundle result, String screen) throws Exception {
         Debug.MemoryInfo info = new Debug.MemoryInfo();
+        int[] host = new int[3], renderer = new int[3], total = new int[3];
+        boolean hasRenderer = !rendererPids.isEmpty();
         SystemClock.sleep(1500);
-        for (int i = 0; i < samples.length; i++) {
+        for (int i = 0; i < host.length; i++) {
             Debug.getMemoryInfo(info);
-            samples[i] = info.getTotalPss();
+            host[i] = info.getTotalPss();
+            if (hasRenderer) {
+                for (int pid : rendererPids) {
+                    int pss = rendererPss(result, pid);
+                    if (pss == 0) hasRenderer = false;
+                    renderer[i] += pss;
+                }
+                total[i] = host[i] + renderer[i];
+            }
             SystemClock.sleep(300);
         }
-        Arrays.sort(samples);
-        return samples[samples.length / 2];
+        Arrays.sort(host);
+        result.putInt(screen + "HostKiB", host[1]);
+        if (hasRenderer) {
+            Arrays.sort(renderer);
+            Arrays.sort(total);
+            result.putInt(screen + "RendererKiB", renderer[1]);
+            result.putInt(screen + "TotalKiB", total[1]);
+        }
     }
 
     private void verifyResize(WebView web) throws Exception {
@@ -214,13 +322,14 @@ public final class ReleaseSmokeTest extends Instrumentation {
         expectJs(web, "innerWidth===window.savedViewportWidth && document.querySelector('#app')===window.savedApp");
     }
 
-    private void shell(String command) throws Exception {
-        ParcelFileDescriptor result = getUiAutomation().executeShellCommand(command);
-        try (InputStream output = new ParcelFileDescriptor.AutoCloseInputStream(result)) {
-            byte[] buffer = new byte[128];
-            while (output.read(buffer) != -1) {
-                // Consume the output so the configuration change can complete.
-            }
+    private String shell(String command) throws Exception {
+        ParcelFileDescriptor pipe = getUiAutomation().executeShellCommand(command);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new ParcelFileDescriptor.AutoCloseInputStream(pipe), java.nio.charset.StandardCharsets.UTF_8))) {
+            StringBuilder result = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) result.append(line).append('\n');
+            return result.toString();
         }
     }
 
@@ -263,4 +372,5 @@ public final class ReleaseSmokeTest extends Instrumentation {
         } while (SystemClock.elapsedRealtime() < deadline);
         throw new AssertionError("Expected: " + expression);
     }
+
 }

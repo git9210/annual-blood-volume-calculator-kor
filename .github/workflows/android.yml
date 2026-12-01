@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -61,6 +62,28 @@ jobs:
           PY
           unset BLOOD_RELEASE_SIGNING
           python3 build.py
+          baseline=07e7cad80eb533585b902f902aa3e1c11eaa17ae
+          if ! git cat-file -e "$baseline^{commit}"; then
+            git fetch --depth=1 origin "$baseline"
+          fi
+          mkdir -p "$RUNNER_TEMP/comparison-source" "$RUNNER_TEMP/previous-apk"
+          git archive "$baseline" | tar -xf - -C "$RUNNER_TEMP/comparison-source"
+          python3 "$RUNNER_TEMP/comparison-source/build.py"
+          mv "$RUNNER_TEMP/Annual-Blood-Volume-Calculator-4.5.6-Small.apk" "$RUNNER_TEMP/previous-apk/"
+          # Check against the runtime content of the original signed standalone v4.5.6 APK.
+          python3 - "$RUNNER_TEMP/previous-apk/Annual-Blood-Volume-Calculator-4.5.6-Small.apk" <<'PYBASE'
+          import hashlib
+          import sys
+          from zipfile import ZipFile
+          with ZipFile(sys.argv[1]) as apk:
+              names = sorted(name for name in apk.namelist() if name.startswith("assets/") or name.startswith("classes") or name == "AndroidManifest.xml")
+              digest = hashlib.sha256()
+              for name in names:
+                  digest.update(name.encode("utf-8") + b"\x00" + hashlib.sha256(apk.read(name)).digest())
+              if digest.hexdigest() != "3ff467e8d4aa85fccdb271f280960e74aadb986fd4a4adce4fc72e772205f650":
+                  raise SystemExit("Rebuilt comparison APK does not match the v4.5.6 runtime payload")
+              print("Verified v4.5.6 runtime payload")
+          PYBASE
           mkdir -p dist
           apk_name="$(python3 -c 'import json; print(json.load(open("build-info.json"))["apk"])')"
           mv "../$apk_name" "dist/$apk_name"
@@ -69,13 +92,6 @@ jobs:
           grep -Fx 'Signer #1 certificate SHA-256 digest: b997cbdad47454e939a2c2e8a7ad671674451e15163f19b3ecb63bad278a1f66' "$stage/certificate.txt"
           bash tools/build_release_check.sh "$stage"
           "$sdk_tools/apksigner" sign --ks "$stage/release.jks" --ks-key-alias blood-note --ks-pass "file:$stage/password.txt" --v4-signing-enabled false --out "$RUNNER_TEMP/release-check.apk" "$stage/release-check-aligned.apk"
-      - name: Fetch the previous APK for the update test
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v4.5.3 --pattern Annual-Blood-Volume-Calculator-4.5.3-Small.apk --dir "$RUNNER_TEMP/previous-apk"
-          cd "$RUNNER_TEMP/previous-apk"
-          echo '54fecb2c1c1e01f1cdfcc898153ab3f9ddb27a9c31b2ae27dfa57cd2096394f8  Annual-Blood-Volume-Calculator-4.5.3-Small.apk' | sha256sum -c
       - name: Enable emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -147,5 +163,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists."
           else
-            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "일정 시뮬레이터 상단에 Android 날짜 선택창을 적용하고 헌혈 기록 화면의 카드 간격을 줄였습니다. 이전 APK 위에 업데이트 설치하고 기존 기록을 확인했습니다."
+            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "설정에서 예시로 둘러보기 버튼과 예시 체험 기능을 제거했습니다. 이전 APK 위에 업데이트 설치하고 기존 기록을 확인했습니다."
           fi

@@ -46,7 +46,7 @@ click({action:'day-type',type:'plasma'});assert.equal(read().plans.length,0);
 click({action:'day-confirm'});
 assert.equal(read().plans.length,1);assert.equal(read().plans[0].date,future);assert.equal(read().records.length,0);
 click({page:'records'});assert.equal((app.innerHTML.match(/class="record-date"/g)||[]).length,0);
-click({page:'settings'});assert.match(app.innerHTML,/안드로이드 4.5.6/);assert.match(app.innerHTML,/data-action="demo"/);
+click({page:'settings'});assert.match(app.innerHTML,/안드로이드 4.5.7/);assert.doesNotMatch(app.innerHTML,/data-action="demo"/);
 assert.equal(requests,0);
 console.log('PASS: monthly calendar, date popup, confirm-once plan creation, records/settings, zero holiday requests. CSS is not rendered in this check.');
 
@@ -142,8 +142,5 @@ events['click:capture']({target:{closest:()=>localPlain},preventDefault(){throw 
 assert.equal(nativeLinks.length,0);
 events['click:capture']({target:{closest:()=>({href:'https://github.com/hyunbinseo/holidays-kr'})},preventDefault(){}});
 assert.equal(nativeLinks.length,1);
-vm.runInContext("setPage('settings');toggleDemo()",reloaded);
-assert.equal(vm.runInContext('location.hash',reloaded),'dashboard');
-vm.runInContext('toggleDemo()',reloaded);
 assert.equal(storage.getItem('blood-note-v1'),saved);
-console.log('PASS: logo from all screens returns home and scrolls up; local hash links never open externally; external links still work; demo back routing is synchronized.');
+console.log('PASS: logo from all screens returns home and scrolls up; local hash links never open externally; external links still work.');

@@ -405,8 +405,6 @@ test('Header reservation launches only through the Android consent bridge and ne
   h.click('header-reservation');assert.match(h.nodes.get('#toast').innerHTML,/열지 못했습니다/);
   const requests=redConnectBridge(h);h.click('header-reservation');
   assert.deepEqual(requests(),[['redconnect']]);
-  h.run('realState=clone(state);demoMode=true;render()');
-  h.click('header-reservation');
   assert.deepEqual(requests(),[['redconnect']]);assert.deepEqual(h.read(),before);assert.equal(h.requests(),0);
 });
 

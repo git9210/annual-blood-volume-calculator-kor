@@ -1,29 +1,33 @@
-# 헌혈 계산기 4.5.6
+# 헌혈 계산기 4.5.7
 
 헌혈 기록과 직전 1년의 계산량을 기기 안에서 관리하는 Android 앱입니다.
 개인이 제작한 비공식 도구이며, 실제 헌혈 가능 여부는 기관의 문진·검사로 결정됩니다.
 
 ## 배포 상태
 
-- [v4.5.5 배포 페이지](https://github.com/git9210/annual-blood-volume-calculator-kor/releases/tag/v4.5.5): APK와 공개용 소스 ZIP. 개인 보관용 ZIP·서명키·비밀번호는 공개하지 않습니다.
+- [v4.5.7 배포 페이지](https://github.com/git9210/annual-blood-volume-calculator-kor/releases/tag/v4.5.7): APK와 공개용 소스 ZIP. 개인 보관용 ZIP·서명키·비밀번호는 공개하지 않습니다.
 - v4.5.0은 헌혈 달성 배지와 상단 바로가기를 추가한 별도 제공 APK입니다. v4.5.1에 해당 기능이 포함됩니다.
 - 이전 v4.4.5는 GitHub에 게시된 버전입니다. 저장소 코드·태그·첨부 APK·공개 소스 ZIP과 자동 생성 소스를 같은 소스 내용으로 맞췄습니다.
 - v4.3.0 소스와 APK는 이전 요청에 따라 GitHub에 게시했습니다.
 - v4.0.3은 앞선 별도 요청에 따라 GitHub에 게시했습니다.
 - [기존 v4.0.1 Release](https://github.com/git9210/annual-blood-volume-calculator-kor/releases/tag/v4.0.1): 사용자가 Play 프로텍트 차단을 보고했습니다. 원인·해제 여부는 확인되지 않았습니다.
 - [전체 버전별 변경점·APK 실측 용량·현재 기능](VERSION-HISTORY.md)
-- 아래 버전별 설명은 제작 당시의 변경 이력이며, 현재 동작은 v4.5.6 설명을 우선합니다.
+- 아래 버전별 설명은 제작 당시의 변경 이력이며, 현재 동작은 v4.5.7 설명을 우선합니다.
 
 ## 설치
 
-설치용 파일은 `Annual-Blood-Volume-Calculator-4.5.6-Small.apk`입니다.
+설치용 파일은 `Annual-Blood-Volume-Calculator-4.5.7-Small.apk`입니다.
 기존 사용자는 앱을 삭제하지 말고 새 APK를 열어 **업데이트 설치**하세요.
 패키지 `kr.bloodnote.app`, 기존 서명, 저장 키, 암호화 방식과 데이터 형식을 유지합니다.
 새로 설치한 앱은 기록과 계획이 모두 0건입니다.
 
 - Android 8(API 26) 이상. 증명서 PDF 읽기는 Android 15(API 35) 이상.
-- versionName `4.5.6`, versionCode `70`.
+- versionName `4.5.7`, versionCode `71`.
 - 작은 월간 달력을 제공합니다. 기존 Large 설치에도 같은 서명의 이 APK로 업데이트할 수 있습니다.
+
+## 4.5.7 개선
+
+- 설정의 ‘예시로 둘러보기’와 예시 체험 기능을 제거했습니다.
 
 ## 4.5.6 개선
 

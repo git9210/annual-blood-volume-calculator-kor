@@ -42,7 +42,7 @@ const DISPLAY_OPTIONS={
   donorDay:{label:'헌혈 기념일 표시',description:'달력·날짜 팝업·상단 날짜에 매월 13일 헌혈의 날과 6월 14일 세계 헌혈자의 날을 표시합니다. 평일 배경색은 바꾸지 않습니다.'},
   recordHighlight:{label:'헌혈 완료일 강조',description:'달력의 완료 날짜를 테마에 맞는 배경과 ✓로 표시합니다.'}
 };
-const displayEnabled=(key,data=demoMode?realState:state)=>data.displayOptions?.[key]!==false;
+const displayEnabled=(key,data=state)=>data.displayOptions?.[key]!==false;
 const LIST_SORT_DEFAULTS={plans:'oldest',restrictions:'newest',archivedRestrictions:'newest'};
 const DASHBOARD_SECTION_IDS=['next','upcoming','releases','recent'];
 const PLANNER_SECTION_IDS=['plans','restrictions'];
@@ -52,7 +52,7 @@ const SECTION_SETTINGS=Object.fromEntries([
   ['restriction-periods',{field:'plannerSections',key:'restrictions',defaultOpen:false}]
 ]);
 const validSort=value=>value==='oldest'||value==='newest';
-const listSortOf=(key,data=demoMode?realState:state)=>validSort(data?.listSort?.[key])?data.listSort[key]:LIST_SORT_DEFAULTS[key];
+const listSortOf=(key,data=state)=>validSort(data?.listSort?.[key])?data.listSort[key]:LIST_SORT_DEFAULTS[key];
 const fresh=()=>({version:1,rules:clone(DEFAULT_RULES),records:[],plans:[],complete:false,appliedImports:[]});
 const validAnchorDate=date=>validDate(date)&&date>=MIN_CALENDAR_DATE&&date<=MAX_CALENDAR_DATE;
 const anchorModes=['last','today','custom'];
@@ -113,7 +113,7 @@ catch{
 let state=fresh(),hadSavedState=false;
 try{const raw=appStorage.getItem(KEY);hadSavedState=raw!==null;if(raw)state=validateState(JSON.parse(raw));}catch{storageNotice('저장된 기록을 읽지 못했습니다. 기존 저장 내용은 덮어쓰지 않습니다. 설정·백업에서 백업을 복원하거나 저장소를 확인해 주세요.');}
 // A restored Activity keeps its current page; a fresh launch opens the saved start page.
-let realState=null,demoMode=false,page=APP_PAGES.includes(location.hash.slice(1))?location.hash.slice(1):startPageOf(state);
+let page=APP_PAGES.includes(location.hash.slice(1))?location.hash.slice(1):startPageOf(state);
 let selected=today(),calendarMonth=today().slice(0,7),recordFilter='all';
 const RECORDS_PER_PAGE=5;
 let recordPageIndex=0,holidayConsentId=null;
@@ -121,8 +121,6 @@ let calendarAnchor=today(),dayPopup=null,restrictionEditor=null,recordStatistics
 let screenEditor=null,layoutDrag=null,layoutPrompt=null,restrictionArchiveOpen=false;
 let milestoneDialogPage=null;
 let backupTask=0,nextDatesCache=null;
-const sectionIds=Object.keys(SECTION_SETTINGS);
-const sectionOpen=new Map();
 const restrictions=()=>state.restrictions||[];
 const calendarView=()=> 'month';
 function moveCalendar(date){calendarAnchor=date;calendarMonth=date.slice(0,7);}
@@ -135,7 +133,6 @@ const typeLabel=t=>`<span class="type-label"><i class="dot" style="background:va
 function toast(message,undo){clearTimeout(toastTimer);undoAction=undo;$('#toast').innerHTML=escape(message)+(undo?'<button id="undo">되돌리기</button>':'');$('#toast').classList.add('visible');toastTimer=setTimeout(()=>{$('#toast').classList.remove('visible');undoAction=null;},2000);}
 $('#toast').addEventListener('click',e=>{if(e.target.id==='undo'&&undoAction){const fn=undoAction;undoAction=null;fn();$('#toast').classList.remove('visible');}});
 function persist(){
-  if(demoMode)return true;
   if(storageFailed){toast('저장소를 열지 못해 변경 내용을 저장하지 않았습니다.');return false;}
   const next=startPageChoiceOf(state)==='last'?{...state,lastPage:page}:state;
   try{appStorage.setItem(KEY,JSON.stringify(next));state=next;$('#storage-warning').hidden=true;return true;}
@@ -143,8 +140,8 @@ function persist(){
 }
 function sectionExpanded(id){const {field,key,defaultOpen}=SECTION_SETTINGS[id];return state[field]?.[key]??defaultOpen;}
 function saveSection(section){
-  // toggle does not bubble. Ignore detached nodes, demo cards and editor previews.
-  if(section?.tagName!=='DETAILS'||!Object.hasOwn(SECTION_SETTINGS,section.id)||$('#'+section.id)!==section||demoMode||screenEditor)return;
+  // Ignore detached or previewed sections. The toggle event does not bubble.
+  if(section?.tagName!=='DETAILS'||!Object.hasOwn(SECTION_SETTINGS,section.id)||$('#'+section.id)!==section||screenEditor)return;
   if(typeof section.open!=='boolean'||sectionExpanded(section.id)===section.open)return;
   const {field,key}=SECTION_SETTINGS[section.id];
   const before=state;
@@ -159,12 +156,12 @@ function change(fn,message){
   if(!persist()){state=before;render();return false;}
   render();if(message)toast(message,()=>{const current=state;state=before;if(!persist())state=current;render();});return true;
 }
-function rememberPage(){if(!demoMode&&startPageChoiceOf(state)==='last'&&state.lastPage!==page)persist();}
+function rememberPage(){if(startPageChoiceOf(state)==='last'&&state.lastPage!==page)persist();}
 function setPage(p){if(!APP_PAGES.includes(p))return;if(screenEditor){toast('상단의 저장 또는 취소로 화면 편집을 마쳐 주세요.');return;}if(page!==p)backupTask++;page=p;location.hash=p;rememberPage();render();window.scrollTo({top:0});}
 window.bloodNoteHandleBack=()=>{
   if(dialog.open){dialog.close();return true;}
   if(screenEditor){cancelScreenEdit();return true;}
-  const preference=demoMode?realState:state;
+  const preference=state;
   if(startPageChoiceOf(preference)==='last')return false;
   const home=startPageOf(preference);
   if(page!==home){setPage(home);return true;}
@@ -172,7 +169,6 @@ window.bloodNoteHandleBack=()=>{
 };
 function saveStartPage(value){
   if(!Object.hasOwn(START_PAGES,value))return;
-  if(demoMode){toast('예시 체험을 종료한 뒤 첫 화면을 설정해 주세요.');render();return;}
   if(value===state.startPage)return;
   const before=state;
   state={...state,startPage:value};
@@ -187,7 +183,6 @@ function saveStartPage(value){
 }
 function saveDisplayOption(key,enabled){
   if(!Object.hasOwn(DISPLAY_OPTIONS,key)||typeof enabled!=='boolean')return;
-  if(demoMode){toast('예시 체험을 종료한 뒤 화면 표시를 설정해 주세요.');render();return;}
   if(displayEnabled(key)===enabled)return;
   const before=state;
   state={...state,displayOptions:{...state.displayOptions,[key]:enabled}};
@@ -198,7 +193,6 @@ function saveDisplayOption(key,enabled){
 }
 function saveTheme(value){
   if(!validTheme(value)||themeOf(state)===value)return;
-  if(demoMode){toast('예시 체험을 종료한 뒤 테마를 변경해 주세요.');render();return;}
   const before=state;
   state={...state,theme:value};
   if(!persist())state=before;
@@ -208,7 +202,6 @@ function saveTheme(value){
 }
 function saveDonationService(value){
   if(!validDonationService(value)||donationServiceOf(state)===value)return;
-  if(demoMode){toast('예시 체험을 종료한 뒤 실행 방식을 변경해 주세요.');render();return;}
   const before=state;
   state={...state,donationService:value};
   if(!persist())state=before;
@@ -217,11 +210,11 @@ function saveDonationService(value){
   $(`[data-donation-service][value="${donationServiceOf(state)}"]`)?.focus({preventScroll:true});
 }
 function donationServiceSettings(){
-  const current=donationServiceOf(demoMode?realState:state);
-  return `<section class="card donation-service-card"><div class="card-head"><div><h2 id="donation-service-title">헌혈증명서 발급 연결</h2><p>증명서를 발급받을 때 열 방식을 선택하세요.</p></div></div><div class="donation-service-options" role="radiogroup" aria-labelledby="donation-service-title">${Object.entries(DONATION_SERVICES).map(([value,option])=>`<label class="donation-service-option${value===current?' is-current':''}"><input type="radio" name="donation-service" data-donation-service value="${value}" ${value===current?'checked':''} ${demoMode?'disabled':''}><span><strong>${option.label}</strong><small>${option.description}</small></span></label>`).join('')}</div><p class="settings-note">접속할 때마다 인터넷 연결과 데이터 사용 안내를 확인합니다. 증명서 발급 메뉴는 열린 사이트나 앱에서 직접 선택해 주세요. 레드커넥트를 열 수 없으면 브라우저로 계속할지 묻습니다.</p></section>`;
+  const current=donationServiceOf(state);
+  return `<section class="card donation-service-card"><div class="card-head"><div><h2 id="donation-service-title">헌혈증명서 발급 연결</h2><p>증명서를 발급받을 때 열 방식을 선택하세요.</p></div></div><div class="donation-service-options" role="radiogroup" aria-labelledby="donation-service-title">${Object.entries(DONATION_SERVICES).map(([value,option])=>`<label class="donation-service-option${value===current?' is-current':''}"><input type="radio" name="donation-service" data-donation-service value="${value}" ${value===current?'checked':''}><span><strong>${option.label}</strong><small>${option.description}</small></span></label>`).join('')}</div><p class="settings-note">접속할 때마다 인터넷 연결과 데이터 사용 안내를 확인합니다. 증명서 발급 메뉴는 열린 사이트나 앱에서 직접 선택해 주세요. 레드커넥트를 열 수 없으면 브라우저로 계속할지 묻습니다.</p></section>`;
 }
 function applyTheme(){
-  const theme=themeOf(demoMode?realState:state);
+  const theme=themeOf(state);
   document.body?.setAttribute('data-theme',theme);
   $('meta[name="theme-color"]')?.setAttribute('content',{initial:'#184d44',blood:'#8e2742',pastel:'#f1c7c5'}[theme]);
   const icon=$('#brand-icon');
@@ -236,13 +229,13 @@ function bloodBalancePalette(remaining){
   return {surface:`rgb(${rgb.join(',')})`,ink:light?'#ffffff':'#100006',light};
 }
 function balanceThemeStyle(remaining,enabled){
-  if(themeOf(demoMode?realState:state)!=='blood'||!enabled)return '';
+  if(themeOf(state)!=='blood'||!enabled)return '';
   const palette=bloodBalancePalette(remaining);
   return ` style="--balance-surface:${palette.surface};--balance-ink:${palette.ink};--balance-track:${palette.light?'#ffffff38':'#6c153b22'};--balance-rule:${palette.light?'#ffffff70':'#6c153b40'}"`;
 }
 function themeSettings(){
-  const current=themeOf(demoMode?realState:state);
-  return `<section class="card theme-settings-card"><div class="card-head"><div><h2 id="theme-title">앱 테마</h2><p>화면의 색상과 분위기를 선택하세요.</p></div></div><div class="theme-options" role="radiogroup" aria-labelledby="theme-title">${Object.entries(THEMES).map(([value,option])=>`<label class="theme-option${value===current?' is-current':''}"><input type="radio" name="app-theme" data-theme-option value="${value}" ${value===current?'checked':''} ${demoMode?'disabled':''}><span class="theme-swatch theme-swatch-${value}" aria-hidden="true"><i></i><i></i><i></i></span><span class="theme-option-copy"><strong>${option.label}</strong><small>${option.description}</small></span></label>`).join('')}</div><p class="settings-note">${demoMode?'예시 체험을 종료한 뒤 변경할 수 있습니다.':'앱 화면과 왼쪽 상단 아이콘만 테마에 맞춰 바뀝니다. 홈 화면의 앱 아이콘은 빨강으로 고정됩니다. 선택은 저장·백업되며 인터넷을 사용하지 않습니다.'}</p></section>`;
+  const current=themeOf(state);
+  return `<section class="card theme-settings-card"><div class="card-head"><div><h2 id="theme-title">앱 테마</h2><p>화면의 색상과 분위기를 선택하세요.</p></div></div><div class="theme-options" role="radiogroup" aria-labelledby="theme-title">${Object.entries(THEMES).map(([value,option])=>`<label class="theme-option${value===current?' is-current':''}"><input type="radio" name="app-theme" data-theme-option value="${value}" ${value===current?'checked':''}><span class="theme-swatch theme-swatch-${value}" aria-hidden="true"><i></i><i></i><i></i></span><span class="theme-option-copy"><strong>${option.label}</strong><small>${option.description}</small></span></label>`).join('')}</div><p class="settings-note">앱 화면과 왼쪽 상단 아이콘만 테마에 맞춰 바뀝니다. 홈 화면의 앱 아이콘은 빨강으로 고정됩니다. 선택은 저장·백업되며 인터넷을 사용하지 않습니다.</p></section>`;
 }
 function donorObservance(date){
   if(!displayEnabled('donorDay'))return '';
@@ -272,7 +265,7 @@ function updateHeaderDate(){
 }
 function sortControl(key,label){
   const value=listSortOf(key);
-  return `<label class="summary-sort"><span class="sr-only">${label} 날짜 정렬</span><select data-list-sort="${key}" aria-label="${label} 날짜 정렬" ${demoMode?'disabled':''}><option value="newest" ${value==='newest'?'selected':''}>최신순</option><option value="oldest" ${value==='oldest'?'selected':''}>오래된 순</option></select></label>`;
+  return `<label class="summary-sort"><span class="sr-only">${label} 날짜 정렬</span><select data-list-sort="${key}" aria-label="${label} 날짜 정렬"><option value="newest" ${value==='newest'?'selected':''}>최신순</option><option value="oldest" ${value==='oldest'?'selected':''}>오래된 순</option></select></label>`;
 }
 function sortedRows(rows,key,dateOf=row=>row.start){
   // Future plans use the requested farthest-first meaning of "오래된 순".
@@ -282,7 +275,6 @@ function sortedRows(rows,key,dateOf=row=>row.start){
 }
 function saveListSort(key,value){
   if(!Object.hasOwn(LIST_SORT_DEFAULTS,key)||!validSort(value)||listSortOf(key)===value)return;
-  if(demoMode){toast('예시 체험을 종료한 뒤 정렬 방식을 변경해 주세요.');return;}
   const before=state;state={...state,listSort:{...state.listSort,[key]:value}};
   if(!persist())state=before;
   else undoAction=null;
@@ -319,14 +311,11 @@ function render(){
   app.setAttribute?.('data-screen',page);
   layoutDrag?.destroy();layoutDrag=null;
   const calendarScrollLeft=$('.calendar-scroll')?.scrollLeft||0;
-  if(demoMode)for(const id of sectionIds){const section=$('#'+id);if(section)sectionOpen.set(id,section.open);}
   for(const id of selectedPlanIds)if(!state.plans.some(e=>e.id===id))selectedPlanIds.delete(id);
   document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===page);b.setAttribute('aria-current',b.dataset.page===page?'page':'false');});
-  $('#demo-banner').hidden=!demoMode;
   app.innerHTML=page==='dashboard'?dashboard():page==='planner'?planner():page==='records'?recordsPage():settingsPage();
   updateScreenEditControls();
   const calendarScroll=$('.calendar-scroll');if(calendarScroll)calendarScroll.scrollLeft=calendarScrollLeft;
-  if(demoMode)for(const [id,open] of sectionOpen){const section=$('#'+id);if(section)section.open=open;}
   updatePlanSelectionUI();
   updateHolidayUI(false);
   if(restrictionArchiveOpen&&dialog.open)openRestrictionArchive();
@@ -359,22 +348,22 @@ function screenWidgets(view,html){
 }
 function updateScreenEditControls(){
   const editing=!!screenEditor,available=Object.hasOwn(LAYOUT_WIDGETS,page),toggle=$('#layout-toggle');
-  if(toggle){toggle.hidden=!available;toggle.disabled=editing||demoMode||storageFailed;toggle.setAttribute('aria-pressed',String(editing));}
+  if(toggle){toggle.hidden=!available;toggle.disabled=editing||storageFailed;toggle.setAttribute('aria-pressed',String(editing));}
   const toolbar=$('#layout-toolbar');if(toolbar)toolbar.hidden=!editing;
   const settings=$('#settings-toggle');if(settings)settings.disabled=editing;
-  const reservation=$('#header-reservation');if(reservation)reservation.disabled=editing||demoMode;
+  const reservation=$('#header-reservation');if(reservation)reservation.disabled=editing;
   document.querySelectorAll('[data-page]').forEach(button=>{if(button.tagName==='BUTTON')button.disabled=editing;});
   document.documentElement?.classList.toggle('screen-layout-enabled',available);
   document.documentElement?.classList.toggle('screen-layout-editing',editing);
 }
 function requestScreenEdit(){
   if(!Object.hasOwn(LAYOUT_WIDGETS,page)||screenEditor)return;
-  if(demoMode||storageFailed){toast('예시 체험 또는 저장소 상태를 확인한 뒤 편집해 주세요.');return;}
+  if(storageFailed){toast('저장소 상태를 확인한 뒤 편집해 주세요.');return;}
   openDialog('화면을 편집할까요?','항목의 순서와 표시 여부를 바꿀 수 있습니다.',`<div class="modal-message"><p>길게 눌러 위아래로 옮기고, −로 숨기거나 ＋로 다시 표시하세요. 저장을 눌러야 이 화면에 반영됩니다.</p></div><div class="card-foot"><button type="button" class="secondary" data-action="close-dialog">취소</button><button type="button" class="primary" data-action="layout-begin" data-layout-page="${page}">확인 · 화면 편집</button></div><div class="layout-reset-row"><button type="button" class="quiet layout-reset-button" data-action="layout-reset-request" data-layout-page="${page}">기본 배치로 초기화</button></div>`);
   layoutPrompt={kind:'edit',page};
 }
 function beginScreenEdit(view){
-  if(screenEditor||!dialog.open||layoutPrompt?.kind!=='edit'||layoutPrompt.page!==view||view!==page||!Object.hasOwn(LAYOUT_WIDGETS,view)||demoMode||storageFailed)return;
+  if(screenEditor||!dialog.open||layoutPrompt?.kind!=='edit'||layoutPrompt.page!==view||view!==page||!Object.hasOwn(LAYOUT_WIDGETS,view)||storageFailed)return;
   screenEditor={page:view,order:layoutOrder(view,state.screenLayouts),hidden:hiddenWidgetIds(view,state.screenHidden)};
   dialog.close();undoAction=null;clearTimeout(toastTimer);$('#toast').classList.remove('visible');
   render();window.scrollTo({top:0,behavior:'auto'});$('#layout-cancel')?.focus({preventScroll:true});
@@ -413,7 +402,7 @@ function saveScreenEdit(){
   screenEditor=null;undoAction=null;render();toast('화면 배치를 저장했습니다.');
 }
 function requestLayoutReset(view){
-  if(screenEditor||!dialog.open||layoutPrompt?.kind!=='edit'||layoutPrompt.page!==view||view!==page||!Object.hasOwn(LAYOUT_WIDGETS,view)||demoMode||storageFailed)return;
+  if(screenEditor||!dialog.open||layoutPrompt?.kind!=='edit'||layoutPrompt.page!==view||view!==page||!Object.hasOwn(LAYOUT_WIDGETS,view)||storageFailed)return;
   openDialog('기본 배치로 초기화할까요?',`${START_PAGES[view]} 화면의 순서를 되돌리고 모든 항목을 다시 표시합니다.`,`<div class="modal-message"><p>현재 화면의 배치가 즉시 초기화됩니다. 숨긴 항목도 다시 표시됩니다. 헌혈 기록·계획·제한 기간·계산 설정과 다른 화면의 배치는 유지됩니다.</p></div><div class="card-foot"><button type="button" class="secondary" data-action="layout-reset-cancel" data-layout-page="${view}">취소</button><button type="button" class="primary" data-action="layout-reset-confirm" data-layout-page="${view}">확인 · 초기화</button></div>`);
   layoutPrompt={kind:'reset',page:view};
 }
@@ -422,7 +411,7 @@ function cancelLayoutReset(view){
   requestScreenEdit();
 }
 function confirmLayoutReset(view){
-  if(screenEditor||!dialog.open||layoutPrompt?.kind!=='reset'||layoutPrompt.page!==view||view!==page||!Object.hasOwn(LAYOUT_WIDGETS,view)||demoMode||storageFailed)return;
+  if(screenEditor||!dialog.open||layoutPrompt?.kind!=='reset'||layoutPrompt.page!==view||view!==page||!Object.hasOwn(LAYOUT_WIDGETS,view)||storageFailed)return;
   const before=state;
   state={...state,screenLayouts:validateScreenLayouts({...state.screenLayouts,[view]:layoutOrder(view)}),...(state.screenHidden?{screenHidden:validateScreenHidden({...state.screenHidden,[view]:[]})}:{})};
   if(!persist()){state=before;return;}
@@ -478,16 +467,16 @@ function milestoneCardButton(badge){
   return badge?`<button id="dashboard-milestone" class="dashboard-milestone" type="button" data-action="view-milestones" aria-label="${badge.label} · 달성한 헌혈 배지 보기" aria-haspopup="dialog" title="달성한 헌혈 배지 보기" data-badge="${badge.id}">${milestoneArt(badge)}</button>`:'';
 }
 function milestoneSettingLabel(){
-  const data=demoMode?realState:state;
+  const data=state;
   if(data.milestoneBadge===MILESTONE_HIDDEN)return '표시 안 함';
   const preferred=milestoneById(data.milestoneBadge);
   return preferred&&milestoneEarned(preferred,data.records)?preferred.label:'자동';
 }
 function milestoneSetting(){
-  return `<button id="settings-milestone" type="button" class="display-toggle milestone-setting" data-action="view-milestones" aria-haspopup="dialog" ${demoMode?'disabled':''}><span class="display-toggle-copy"><strong>헌혈 달성 배지</strong><small>한눈에 보기에 표시할 배지를 선택합니다.</small></span><span class="display-toggle-control"><span id="settings-milestone-status">${milestoneSettingLabel()}</span><span aria-hidden="true">›</span></span></button>`;
+  return `<button id="settings-milestone" type="button" class="display-toggle milestone-setting" data-action="view-milestones" aria-haspopup="dialog"><span class="display-toggle-copy"><strong>헌혈 달성 배지</strong><small>한눈에 보기에 표시할 배지를 선택합니다.</small></span><span class="display-toggle-control"><span id="settings-milestone-status">${milestoneSettingLabel()}</span><span aria-hidden="true">›</span></span></button>`;
 }
 function openMilestones(){
-  if(screenEditor||dialog.open||!['dashboard','settings'].includes(page)||page==='settings'&&demoMode||page==='dashboard'&&(state.milestoneBadge===MILESTONE_HIDDEN||!widgetShown('dashboard','balance')))return;
+  if(screenEditor||dialog.open||!['dashboard','settings'].includes(page)||page==='dashboard'&&(state.milestoneBadge===MILESTONE_HIDDEN||!widgetShown('dashboard','balance')))return;
   const {total,whole,earned}=donationMilestones(state.records);
   if(page==='dashboard'&&!earned.length)return;
   const hidden=state.milestoneBadge===MILESTONE_HIDDEN,manual=earned.some(badge=>badge.id===state.milestoneBadge);
@@ -625,7 +614,6 @@ function planSelectionToolbar(){
   return `<div class="plan-bulk-toolbar" aria-label="계획 선택과 삭제"><div class="plan-selection-summary"><label class="checkline"><input type="checkbox" id="select-all-plans">전체 선택</label><span id="plan-selection-count" aria-live="polite">0 / ${state.plans.length}건 선택</span></div><div class="actions"><button class="secondary small danger-text" data-action="delete-selected-plans" id="delete-selected-plans" disabled>선택 삭제 (0)</button><button class="secondary small danger-text" data-action="delete-all-plans">전체 삭제</button></div></div>`;
 }
 function requestDonationService(method=donationServiceOf(state)){
-  if(demoMode)return;
   if(!window.BloodNoteAndroid?.requestDonationService){toast('예약·증명서 발급 연결은 Android 앱에서 이용할 수 있습니다.');return;}
   try{window.BloodNoteAndroid.requestDonationService(method);}
   catch{toast('접속 안내를 열지 못했습니다. 잠시 후 다시 시도해 주세요.');}
@@ -772,7 +760,7 @@ function setRecordStatisticsYear(year){
   const summary=donationHistorySummary(state.records,today());if(!summary.years.includes(year))return;
   recordStatistics.year=year;renderRecordStatistics('#record-statistics-year',summary);
 }
-function recordEntrySection(){return `<section class="card"><div class="record-entry-grid" role="group" aria-label="헌혈 기록 입력과 증명서"><button type="button" class="primary record-entry-button" data-action="add-record">+ 기록 추가</button><button type="button" class="secondary record-entry-button" data-action="issue-certificate" ${demoMode?'disabled':''}><span>헌혈증명서 발급받기</span></button><button type="button" class="secondary record-entry-button" data-action="import-text">여러 기록 추가하기</button><button type="button" class="secondary record-entry-button" data-action="import-certificate">증명서 PDF 등록하기</button></div></section>`;}
+function recordEntrySection(){return `<section class="card"><div class="record-entry-grid" role="group" aria-label="헌혈 기록 입력과 증명서"><button type="button" class="primary record-entry-button" data-action="add-record">+ 기록 추가</button><button type="button" class="secondary record-entry-button" data-action="issue-certificate"><span>헌혈증명서 발급받기</span></button><button type="button" class="secondary record-entry-button" data-action="import-text">여러 기록 추가하기</button><button type="button" class="secondary record-entry-button" data-action="import-certificate">증명서 PDF 등록하기</button></div></section>`;}
 function recordHistorySection(){
   const list=state.records.filter(e=>recordFilter==='all'||e.type===recordFilter).sort((a,b)=>b.date.localeCompare(a.date));
   const pages=Math.max(1,Math.ceil(list.length/RECORDS_PER_PAGE));
@@ -793,11 +781,11 @@ function recordsPage(){
 }
 
 function settingsPage(){return heading('MAKE IT YOURS','계산 기준과 보관','내 기준을 확인하고 기록을 안전하게 옮기세요.')+themeSettings()+donationServiceSettings()+`
-  <section class="card start-page-card"><div class="card-head"><div><h2>첫 화면 설정</h2><p>앱을 새로 열 때 표시할 화면을 선택하세요.</p></div></div><label for="start-page">앱 시작 화면</label><select id="start-page" aria-describedby="start-page-help" ${demoMode?'disabled':''}>${Object.entries(START_PAGES).map(([value,label])=>`<option value="${value}" ${startPageChoiceOf(demoMode?realState:state)===value?'selected':''}>${label}</option>`).join('')}</select><p id="start-page-help" class="settings-note">${demoMode?'예시 체험을 종료한 뒤 변경할 수 있습니다.':startPageChoiceOf(state)==='last'?'종료 전에 보던 화면(설정 포함)으로 다시 시작합니다. 팝업과 저장 전 입력은 다시 열지 않습니다. 선택은 자동 저장되며 백업에도 포함됩니다.':'선택하면 자동 저장됩니다. 앱을 다시 열어도 유지되며, 백업에도 포함됩니다.'}</p></section>
-  <section class="card display-options-card"><div class="card-head"><div><h2>화면 표시</h2><p>표시 항목을 각각 켜거나 끌 수 있습니다.</p></div></div>${Object.entries(DISPLAY_OPTIONS).map(([key,option])=>{const enabled=displayEnabled(key,demoMode?realState:state);return `<label class="display-toggle" for="display-${key}"><span class="display-toggle-copy"><strong>${option.label}</strong><small id="display-${key}-help">${option.description}</small></span><span class="display-toggle-control"><span aria-hidden="true">${enabled?'켬':'끔'}</span><input type="checkbox" role="switch" id="display-${key}" data-display-option="${key}" aria-describedby="display-${key}-help" ${enabled?'checked':''} ${demoMode?'disabled':''}></span></label>`;}).join('')}${milestoneSetting()}<p class="settings-note">${demoMode?'예시 체험을 종료한 뒤 변경할 수 있습니다.':'선택은 자동 저장되고 백업에 포함됩니다. 표시를 꺼도 기록과 계산 결과는 유지됩니다.'}</p></section>
-  <section class="card app-update-card"><div class="card-head"><div><h2>앱 업데이트</h2><p>현재 v4.5.6 · GitHub 정식 배포판</p></div></div><p class="settings-note">버튼을 누르고 데이터 사용 안내에 동의한 경우에만 새 버전을 확인합니다. 새 버전과 APK 용량을 확인한 뒤 기본 브라우저에서 배포 페이지를 열 수 있습니다. APK 다운로드와 설치는 브라우저·Android에서 직접 진행합니다.</p><div class="card-foot" style="justify-content:start"><button type="button" class="primary small" data-action="check-update" ${demoMode?'disabled':''}>업데이트 확인</button></div><p class="settings-note">보안 설정·앱 설치 제한에 따라 업데이트가 완료되지 않을 수 있습니다. 개인이 제작한 비공식 앱이며, 사용·설치·업데이트는 이용자 본인의 판단과 책임으로 진행해 주세요. 중요한 기록은 먼저 백업해 주세요.</p></section>
+  <section class="card start-page-card"><div class="card-head"><div><h2>첫 화면 설정</h2><p>앱을 새로 열 때 표시할 화면을 선택하세요.</p></div></div><label for="start-page">앱 시작 화면</label><select id="start-page" aria-describedby="start-page-help">${Object.entries(START_PAGES).map(([value,label])=>`<option value="${value}" ${startPageChoiceOf(state)===value?'selected':''}>${label}</option>`).join('')}</select><p id="start-page-help" class="settings-note">${startPageChoiceOf(state)==='last'?'종료 전에 보던 화면(설정 포함)으로 다시 시작합니다. 팝업과 저장 전 입력은 다시 열지 않습니다. 선택은 자동 저장되며 백업에도 포함됩니다.':'선택하면 자동 저장됩니다. 앱을 다시 열어도 유지되며, 백업에도 포함됩니다.'}</p></section>
+  <section class="card display-options-card"><div class="card-head"><div><h2>화면 표시</h2><p>표시 항목을 각각 켜거나 끌 수 있습니다.</p></div></div>${Object.entries(DISPLAY_OPTIONS).map(([key,option])=>{const enabled=displayEnabled(key,state);return `<label class="display-toggle" for="display-${key}"><span class="display-toggle-copy"><strong>${option.label}</strong><small id="display-${key}-help">${option.description}</small></span><span class="display-toggle-control"><span aria-hidden="true">${enabled?'켬':'끔'}</span><input type="checkbox" role="switch" id="display-${key}" data-display-option="${key}" aria-describedby="display-${key}-help" ${enabled?'checked':''}></span></label>`;}).join('')}${milestoneSetting()}<p class="settings-note">선택은 자동 저장되고 백업에 포함됩니다. 표시를 꺼도 기록과 계산 결과는 유지됩니다.</p></section>
+  <section class="card app-update-card"><div class="card-head"><div><h2>앱 업데이트</h2><p>현재 v4.5.7 · GitHub 정식 배포판</p></div></div><p class="settings-note">버튼을 누르고 데이터 사용 안내에 동의한 경우에만 새 버전을 확인합니다. 새 버전과 APK 용량을 확인한 뒤 기본 브라우저에서 배포 페이지를 열 수 있습니다. APK 다운로드와 설치는 브라우저·Android에서 직접 진행합니다.</p><div class="card-foot" style="justify-content:start"><button type="button" class="primary small" data-action="check-update">업데이트 확인</button></div><p class="settings-note">보안 설정·앱 설치 제한에 따라 업데이트가 완료되지 않을 수 있습니다. 개인이 제작한 비공식 앱이며, 사용·설치·업데이트는 이용자 본인의 판단과 책임으로 진행해 주세요. 중요한 기록은 먼저 백업해 주세요.</p></section>
   <div class="settings-grid"><section class="card"><div class="card-head"><div><h2>연간 계산 기준</h2><p>사용자 지정 계산값을 사용합니다.</p></div></div><form id="rules-form" class="form-stack"><label>연간 한도 (mL)<input name="cap" type="number" min="1" max="100000" step="1" required value="${state.rules.cap}"></label><div class="rules-table"><span class="rule-label">헌혈 종류</span><small>계산량 (mL)</small><small>이후 간격 (일)</small>${Object.entries(TYPES).map(([key,t])=>`<span class="rule-label">${t.label}</span><input aria-label="${t.label} 계산량" name="volume-${key}" type="number" min="1" max="10000" required value="${state.rules.volumes[key]}"><input aria-label="${t.label} 이후 간격" name="wait-${key}" type="number" min="1" max="1000" required value="${state.rules.waits[key]}">`).join('')}</div><div class="two-fields"><label>직전 1년 전혈 한도 (회)<input name="wholeLimit" type="number" min="1" max="1000" value="${state.rules.wholeLimit}" required></label><label>혈소판·혈소판 혈장 성분횟수 조건<input name="componentLimit" type="number" min="1" max="1000" value="${state.rules.componentLimit}" required></label></div><label>정확히 1년 전 같은 날짜의 기록<select name="boundary"><option value="exclude" ${state.rules.boundary==='exclude'?'selected':''}>합산에서 제외</option><option value="include" ${state.rules.boundary==='include'?'selected':''}>합산에 포함</option></select></label><p class="settings-note">1년은 365일 고정이 아닌 달력의 전년 같은 날짜로 계산합니다. 2월 29일의 전년 기준일은 2월 28일입니다. 경계일 포함 여부는 기관 안내와 맞춰 주세요.</p><div class="card-foot"><button type="button" class="secondary small" data-action="reset-rules">처음 기준으로</button><button class="primary small" type="submit">계산 기준 저장</button></div></form></section>
-  <div><section class="card"><div class="card-head"><h2>백업과 복원</h2><span class="badge">내 기기 보관</span></div><p class="settings-note">기록·계획·헌혈 제한 기간·계산 설정과 저장된 공휴일 자료는 기기 안에서 암호화해 보관합니다. 앱이나 앱 데이터를 삭제하면 기록도 삭제됩니다. 기기를 바꾸거나 앱을 삭제하기 전에 백업해 주세요. 새 백업에는 기록·계획·계산 기준·헌혈 제한 기간을 비밀번호로 암호화해 넣습니다. 비밀번호를 잊으면 백업을 복원할 수 없습니다. 이전 JSON 백업도 불러올 수 있습니다.</p><div class="card-foot" style="justify-content:start"><button class="primary small" data-action="export-backup">암호화 백업 저장</button><button class="secondary small" data-action="import-backup">백업 불러오기</button><button class="secondary small" data-action="import-certificate">증명서 PDF 불러오기</button></div><p class="settings-note">기기에 저장한 대한적십자사 헌혈확인증명서(개인) PDF에서 날짜·종류를 읽어 검토 후 등록합니다. 인터넷 없이 동작하며 Android 15 이상에서 사용할 수 있습니다. 사진·스캔본은 지원하지 않습니다. 원본 파일은 변경하지 않습니다.</p><input type="file" id="backup-file" accept="application/json,.json" hidden><hr class="divider"><h3>헌혈 계산기 · 안드로이드 4.5.6 · 작은 월간 달력</h3><p class="settings-note">화면과 계산 기능은 인터넷 없이 사용할 수 있습니다. 공휴일 🔃 갱신과 앱 업데이트 확인은 매번 인터넷 사용 안내에 동의해야 연결됩니다. 취소하면 저장된 자료를 유지합니다. 예약·증명서 발급·전자문진과 모든 외부 링크도 매번 데이터 사용 안내를 확인한 뒤 엽니다. 백업은 파일 선택창에서 기기 저장 공간을 선택하면 데이터가 필요하지 않습니다.</p><p class="settings-note">새로 설치하면 기록과 계획은 비어 있습니다. 이전 앱에서 저장한 기록·계획은 위의 ‘백업 불러오기’로 옮겨 주세요. 휴대폰과 태블릿 화면 폭에 맞춰 배치가 자동으로 바뀝니다.</p><div class="actions"><button class="quiet" data-action="install">앱 정보 · 기록 옮기기</button><button class="quiet" data-action="demo">${demoMode?'예시 체험 종료':'예시로 둘러보기'}</button></div></section>
+  <div><section class="card"><div class="card-head"><h2>백업과 복원</h2><span class="badge">내 기기 보관</span></div><p class="settings-note">기록·계획·헌혈 제한 기간·계산 설정과 저장된 공휴일 자료는 기기 안에서 암호화해 보관합니다. 앱이나 앱 데이터를 삭제하면 기록도 삭제됩니다. 기기를 바꾸거나 앱을 삭제하기 전에 백업해 주세요. 새 백업에는 기록·계획·계산 기준·헌혈 제한 기간을 비밀번호로 암호화해 넣습니다. 비밀번호를 잊으면 백업을 복원할 수 없습니다. 이전 JSON 백업도 불러올 수 있습니다.</p><div class="card-foot" style="justify-content:start"><button class="primary small" data-action="export-backup">암호화 백업 저장</button><button class="secondary small" data-action="import-backup">백업 불러오기</button><button class="secondary small" data-action="import-certificate">증명서 PDF 불러오기</button></div><p class="settings-note">기기에 저장한 대한적십자사 헌혈확인증명서(개인) PDF에서 날짜·종류를 읽어 검토 후 등록합니다. 인터넷 없이 동작하며 Android 15 이상에서 사용할 수 있습니다. 사진·스캔본은 지원하지 않습니다. 원본 파일은 변경하지 않습니다.</p><input type="file" id="backup-file" accept="application/json,.json" hidden><hr class="divider"><h3>헌혈 계산기 · 안드로이드 4.5.7 · 작은 월간 달력</h3><p class="settings-note">화면과 계산 기능은 인터넷 없이 사용할 수 있습니다. 공휴일 🔃 갱신과 앱 업데이트 확인은 매번 인터넷 사용 안내에 동의해야 연결됩니다. 취소하면 저장된 자료를 유지합니다. 예약·증명서 발급·전자문진과 모든 외부 링크도 매번 데이터 사용 안내를 확인한 뒤 엽니다. 백업은 파일 선택창에서 기기 저장 공간을 선택하면 데이터가 필요하지 않습니다.</p><p class="settings-note">새로 설치하면 기록과 계획은 비어 있습니다. 이전 앱에서 저장한 기록·계획은 위의 ‘백업 불러오기’로 옮겨 주세요. 휴대폰과 태블릿 화면 폭에 맞춰 배치가 자동으로 바뀝니다.</p><div class="actions"><button class="quiet" data-action="install">앱 정보 · 기록 옮기기</button></div></section>
   <section class="card section-gap"><h2>앱 정보와 출처</h2><p class="settings-note">헌혈 계산기는 개인이 제작한 비공식 기록·계획 도구입니다. 대한적십자사 등 헌혈기관의 승인·인증을 받은 앱이 아닙니다.</p><p class="settings-note app-contact">문의: ast9210@aster.cx</p><button type="button" class="secondary license-menu" data-action="open-licenses" aria-haspopup="dialog"><span>오픈소스 라이선스</span><span aria-hidden="true">›</span></button><p class="settings-note">공휴일 자료의 출처와 라이선스 전문을 인터넷 없이 확인할 수 있습니다.</p></section>
   <section class="card section-gap"><h2>계산에 포함되는 것</h2><div class="settings-note"><p>① 오늘 기준 직전 1년의 계산량<br>② 직전 헌혈 종류에 따른 대기 간격<br>③ 전혈 횟수와 혈소판·혈소판 혈장의 성분헌혈 횟수 조건<br>④ 앞선 가상 일정 및 뒤에 잡힌 계획에 미치는 영향<br>⑤ 직접 등록한 헌혈 제한 기간</p><p>기본값 2,160 / 430 / 90 / 45mL는 사용자가 제시한 기준입니다. 실제 성분 채혈액 전체 부피를 뜻하지 않습니다.</p><p>혈소판·혈소판 혈장 계획은 직전 1년의 모든 성분헌혈 횟수(혈장 포함)에 새 1회를 더해 24회 조건을 확인합니다. 혈장만 선택할 때는 이 횟수 제한을 적용하지 않습니다.</p><p><a href="${QUALIFICATION_URL}" target="_blank" rel="noopener noreferrer">대한적십자사 헌혈 자격조건 ↗</a>의 간격·횟수 안내를 참고했습니다. 계산이 맞아도 문진·검사 등에서 헌혈이 제한될 수 있습니다.</p><p>공식 헌혈 기록 자동 조회, 자동 예약, 검사 결과 연동은 제공하지 않습니다.</p></div></section></div></div>
   <section class="card section-gap" id="certificate-donation-guide" aria-labelledby="certificate-donation-heading">
@@ -1086,16 +1074,10 @@ function exportBackup(){
   requestBackupPassword('암호화 백업 저장',true,async(password,active)=>{
     const encrypted=await encryptBackup(JSON.stringify(state),password);
     if(!active())return;
-    dialog.close();download(`blood-note-backup-${today()}${demoMode?'-example':''}.json`,encrypted,'application/json');
+    dialog.close();download(`blood-note-backup-${today()}.json`,encrypted,'application/json');
   });
 }
-function installHelp(){openDialog('헌혈 계산기 4.5.6','작은 월간 달력',`<div class="modal-message"><p>화면, 기록 저장, 계산, 일정 계획은 인터넷 없이 사용할 수 있습니다. 공휴일 자료는 달력의 🔃 버튼을 누르고 이번 갱신의 인터넷 사용을 허용해야 갱신합니다. 앱 업데이트는 설정에서 직접 확인하고 데이터 사용에 동의했을 때만 연결합니다.</p><p class="settings-note">이전 앱에서 저장한 백업이 있다면 ⚙ 설정의 ‘백업 불러오기’를 통해 기록과 계획을 옮길 수 있습니다.</p><p class="settings-note">기록은 이 기기의 앱 저장 공간에 보관됩니다. 앱 삭제나 앱 데이터 삭제 전에 백업 파일을 저장해 주세요.</p></div>`);}
-function toggleDemo(){
-  selectedPlanIds.clear();
-  if(demoMode){state=realState;realState=null;demoMode=false;toast('내 기록으로 돌아왔습니다.');}
-  else{realState=state;state=fresh();state.complete=true;state.records=[[-330,'whole'],[-250,'whole'],[-170,'whole'],[-90,'whole'],[-30,'mixed'],[-16,'mixed']].map(([offset,type])=>({id:uid(),date:addDays(today(),offset),type}));demoMode=true;toast('예시 데이터입니다. 실제 기록에는 저장되지 않습니다.');}
-  setPage('dashboard');
-}
+function installHelp(){openDialog('헌혈 계산기 4.5.7','작은 월간 달력',`<div class="modal-message"><p>화면, 기록 저장, 계산, 일정 계획은 인터넷 없이 사용할 수 있습니다. 공휴일 자료는 달력의 🔃 버튼을 누르고 이번 갱신의 인터넷 사용을 허용해야 갱신합니다. 앱 업데이트는 설정에서 직접 확인하고 데이터 사용에 동의했을 때만 연결합니다.</p><p class="settings-note">이전 앱에서 저장한 백업이 있다면 ⚙ 설정의 ‘백업 불러오기’를 통해 기록과 계획을 옮길 수 있습니다.</p><p class="settings-note">기록은 이 기기의 앱 저장 공간에 보관됩니다. 앱 삭제나 앱 데이터 삭제 전에 백업 파일을 저장해 주세요.</p></div>`);}
 app.addEventListener('toggle',e=>saveSection(e.target),true);
 function preparePlannerDate(event){
   const input=event.target;
@@ -1131,7 +1113,6 @@ app.addEventListener('change',e=>{
 });
 let certificateStage=null;
 function openCertificateImport(){
-  if(demoMode){toast('예시 체험을 종료한 뒤 내 증명서를 불러와 주세요.');return;}
   if(storageFailed){toast('기록 저장 공간을 확인한 뒤 다시 시도해 주세요. 먼저 백업을 보관해 주세요.');return;}
   if(!window.BloodNoteAndroid?.importCertificate){toast('증명서 PDF 가져오기는 Android 15 이상의 헌혈 계산기 앱에서 사용할 수 있습니다.');return;}
   if(certificateStage&&dialog.open)return;
@@ -1139,7 +1120,7 @@ function openCertificateImport(){
   certificateStage={phase:'permission'};
 }
 function chooseCertificateFile(){
-  if(demoMode||storageFailed||!dialog.open||certificateStage?.phase!=='permission')return;
+  if(storageFailed||!dialog.open||certificateStage?.phase!=='permission')return;
   certificateStage={phase:'reading',page:0,selected:new Set()};
   openDialog('증명서 PDF 불러오기','기기에 저장한 헌혈확인증명서(개인)를 선택해 주세요.',`<div class="certificate-progress" aria-live="polite"><strong id="certificate-progress-label">파일 선택을 기다리고 있습니다.</strong><progress id="certificate-progress" max="100" value="0"></progress><p class="settings-note">파일은 기기 안에서만 읽습니다. 잠긴 PDF는 암호를 입력해 열 수 있으며, 암호는 저장·전송하지 않습니다. 검토 후 등록 버튼을 눌러야 기록에 반영됩니다.</p></div><div class="card-foot"><button class="secondary" data-action="close-dialog">취소</button></div>`);
   try{window.BloodNoteAndroid.importCertificate();}
@@ -1362,7 +1343,7 @@ document.addEventListener('click',e=>{
   else if(action==='complete-plan')completePlan(id);
   else if(action==='refresh-holidays')requestHolidayRefresh();
   else if(action==='open-licenses')openLicenses();
-  else if(action==='check-update'){if(demoMode)return;if(!window.BloodNoteAndroid?.requestAppUpdate){toast('업데이트 기능을 열지 못했습니다. 앱을 다시 시작해 주세요.');return;}window.BloodNoteAndroid.requestAppUpdate();}
+  else if(action==='check-update'){if(!window.BloodNoteAndroid?.requestAppUpdate){toast('업데이트 기능을 열지 못했습니다. 앱을 다시 시작해 주세요.');return;}window.BloodNoteAndroid.requestAppUpdate();}
   else if(action==='records-prev'||action==='records-next')moveRecordPage(recordPageIndex+(action==='records-next'?1:-1));
   else if(action==='day')openDayPopup(date);
   else if(action==='month-today')navigateCalendar(button,today());
@@ -1382,9 +1363,8 @@ document.addEventListener('click',e=>{
   else if(action==='import-backup')$('#backup-file').click();
   else if(action==='reset-rules')change(()=>state.rules=clone(DEFAULT_RULES),'처음 계산 기준으로 되돌렸습니다.');
   else if(action==='install')installHelp();
-  else if(action==='demo')toggleDemo();
 });
-$('#exit-demo').onclick=toggleDemo;$('#install').onclick=installHelp;
+$('#install').onclick=installHelp;
 
 window.addEventListener('hashchange',()=>{const next=location.hash.slice(1);if(screenEditor&&next!==page){location.hash=page;return;}if(APP_PAGES.includes(next)&&page!==next){backupTask++;page=next;rememberPage();render();}});
 installCalendarSwipe();
