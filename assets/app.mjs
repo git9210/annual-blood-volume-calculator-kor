@@ -105,7 +105,7 @@ function validateState(raw){
 }
 function storageNotice(message){storageFailed=true;$('#storage-warning').textContent=message;$('#storage-warning').hidden=false;}
 let appStorage;
-try{appStorage=createProtectedStorage({bridge:window.BloodNoteAndroid,legacyStorage:window.localStorage,validateRecords:raw=>validateState(JSON.parse(raw))});}
+try{appStorage=createProtectedStorage({bridge:window.BloodNoteAndroid,get legacyStorage(){return window.localStorage;},validateRecords:raw=>validateState(JSON.parse(raw))});}
 catch{
   appStorage={getItem:()=>null,setItem:()=>{throw Error('암호화 저장소를 사용할 수 없습니다.');}};
   storageNotice('암호화 저장소를 열지 못했습니다. 기존 데이터는 덮어쓰지 않았습니다. 앱을 다시 시작해 주세요.');

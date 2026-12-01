@@ -9,14 +9,14 @@ folder = Path(sys.argv[1])
 samples = {}
 for version in ("baseline", "candidate"):
     runs = []
-    for number in range(1, 3):
+    for number in range(1, 5):
         report = (folder / f"ram-{version}-{number}.txt").read_text()
         runs.append({k: float(v) for k, v in re.findall(r"INSTRUMENTATION_RESULT: (\w+)=([\d.]+)", report)})
     samples[version] = runs
 
 header = "| Screen and metric | Previous | Update | Change |"
 lines = ["### Signed APK comparison", "", "Android 35, same WebView, 203 donations. "
-         "Medians of two launches per version in A-B-B-A order. Combined PSS includes the app and its WebView renderer.", "",
+         "Medians of four launches per version in A-B-B-A order after a warm-up. Combined PSS includes the app and its WebView renderer.", "",
          header, "|---|---:|---:|---:|"]
 regressions = []
 missing_totals = []

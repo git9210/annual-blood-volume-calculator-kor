@@ -18,11 +18,24 @@ final class SecureStore {
     private static final String ALIAS = "blood-note-vault-aes256-v1";
     private final File path;
     private final AtomicFile file;
+    private final File legacyCleanup;
     private boolean writable, verified;
     SecureStore(Context context) {
         path = new File(context.getNoBackupFilesDir(), "blood-note.vault");
         file = new AtomicFile(path);
+        legacyCleanup = new File(context.getNoBackupFilesDir(), "legacy-web-cleanup-v1");
     }
+    boolean needsLegacyWebStorage() { return !exists() || !legacyCleanup.isFile(); }
+
+    synchronized void finishLegacyCleanup() {
+        if (!hasVerifiedData()) return;
+        try {
+            legacyCleanup.createNewFile();
+        } catch (java.io.IOException ignored) {
+            // The verified cleanup is retried if the marker cannot be saved.
+        }
+    }
+
     private boolean exists() { return path.exists() || new File(path.getPath() + ".bak").exists(); }
     private SecretKey key(boolean create) throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");

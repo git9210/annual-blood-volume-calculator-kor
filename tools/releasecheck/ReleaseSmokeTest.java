@@ -65,6 +65,12 @@ public final class ReleaseSmokeTest extends Instrumentation {
             expectJs(web, "document.querySelector('#app .balance-card') && typeof window.bloodNoteHandleBack==='function'");
             js(web, "document.querySelector('dialog[open]')?.close()");
             if (warmOnly) {
+                if ("candidate".equals(mode)) {
+                    java.io.File marker = new java.io.File(app.getNoBackupFilesDir(), "legacy-web-cleanup-v1");
+                    long deadline = SystemClock.elapsedRealtime() + 15000;
+                    while (!marker.isFile() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100);
+                    if (!marker.isFile()) throw new AssertionError("Verified cleanup did not complete");
+                }
                 result.putString("warmLaunch", "true");
                 status = Activity.RESULT_OK;
                 return;
@@ -80,6 +86,10 @@ public final class ReleaseSmokeTest extends Instrumentation {
             expectJs(web, "(()=>{const box=JSON.parse(BloodNoteAndroid.readSecureData());"
                 + "const records=JSON.parse(JSON.parse(box.data).values['blood-note-v1']).records;return records.length===203 && records.some("
                 + "r=>r.date==='2020-01-15'&&r.type==='whole');})()");
+            if (profileOnly && "candidate".equals(mode)) {
+                expectJs(web, "!BloodNoteAndroid.needsLegacyWebStorage()");
+                runOnMainSync(() -> { if (web.getSettings().getDomStorageEnabled()) throw new AssertionError("Legacy store still active"); });
+            }
             findRenderers(result, app.getPackageName());
             sampleMemory(result, "dashboard");
             js(web, "document.querySelector('nav [data-page=planner]').click()");

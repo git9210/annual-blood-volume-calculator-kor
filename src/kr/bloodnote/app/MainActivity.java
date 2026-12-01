@@ -56,6 +56,7 @@ public final class MainActivity extends Activity {
     private static final int IMPORT_FILE = 101, EXPORT_FILE = 102;
     private static final int MAX_EXPORT_BYTES = 5_000_000;
     private WebView web;
+    private boolean legacyWebStorage;
     private ValueCallback<Uri[]> fileCallback;
     private byte[] pendingExport;
     private boolean exportBusy;
@@ -129,7 +130,8 @@ public final class MainActivity extends Activity {
     private void configureWebView() {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
+        legacyWebStorage = secureStore.needsLegacyWebStorage();
+        settings.setDomStorageEnabled(legacyWebStorage);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true); // User-selected content:// backup only.
         settings.setAllowFileAccessFromFileURLs(false);
@@ -250,11 +252,14 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void finishHolidayRefresh(String requestId) { holidayAccess.finish(requestId); }
         @JavascriptInterface public String readSecureData() { return secureStore.read(); }
         @JavascriptInterface public String writeSecureData(String text) { return secureStore.write(text); }
+        @JavascriptInterface public boolean needsLegacyWebStorage() { return legacyWebStorage; }
         @JavascriptInterface public void clearLegacyStorage() {
             if (!secureStore.hasVerifiedData()) return;
             runOnUiThread(() -> {
-                WebStorage.getInstance().deleteAllData();
+                WebStorage storage = WebStorage.getInstance();
+                storage.deleteAllData();
                 if (web != null) web.clearCache(true);
+                storage.getOrigins(origins -> secureStore.finishLegacyCleanup());
             });
         }
     }

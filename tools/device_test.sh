@@ -35,6 +35,7 @@ profile() {
 }
 # ABBA order limits drift while testing the same stored records after a real update.
 seed_baseline
+profile baseline warm
 profile baseline 1
 adb install -r "$apk"
 profile candidate 1
@@ -42,6 +43,13 @@ profile candidate 2
 adb uninstall kr.bloodnote.app
 seed_baseline
 profile baseline 2
+profile baseline 3
+adb install -r "$apk"
+profile candidate 3
+profile candidate 4
+adb uninstall kr.bloodnote.app
+seed_baseline
+profile baseline 4
 adb install -r "$apk"
 adb shell dumpsys package kr.bloodnote.app | grep -F "versionName=$version"
 smoke candidate

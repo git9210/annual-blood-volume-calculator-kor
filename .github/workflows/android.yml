@@ -163,5 +163,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists."
           else
-            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "설정에서 예시로 둘러보기 버튼과 예시 체험 기능을 제거했습니다. 이전 APK 위에 업데이트 설치하고 기존 기록을 확인했습니다."
+            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "설정에서 예시로 둘러보기 버튼과 예시 체험 기능을 제거했습니다. 암호화 이전이 끝난 웹 저장소를 매번 다시 여는 동작을 줄였습니다."
           fi

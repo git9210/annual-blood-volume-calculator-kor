@@ -104,3 +104,18 @@ test('One-time welcome marker uses the same encrypted vault without changing don
  assert.ok(!h.disk().includes(Buffer.from(key)));assert.throws(()=>store.setItem('arbitrary-permission','yes'));
  h.failWrite(true);assert.throws(()=>store.setItem(key,'other'));assert.equal(store.getItem(key),'1');assert.equal(store.getItem(RECORDS),records);
 });
+
+test('A verified migration never opens the old DOM store; a missing vault still recovers legacy records',()=>{
+  const keys=new Map([['blood-note-v1','{"records":[]}']]);
+  const legacy={getItem:k=>keys.get(k)??null,removeItem:k=>keys.delete(k)};
+  let raw=JSON.stringify({version:1,values:{'blood-note-v1':'{"records":[]}'}}),opens=0,cleans=0;
+  const options={get legacyStorage(){opens++;return legacy;},bridge:{
+    readSecureData:()=>JSON.stringify({ok:true,data:raw}),writeSecureData:text=>{raw=text;return '{"ok":true}';},
+    needsLegacyWebStorage:()=>false,clearLegacyStorage:()=>{cleans++;}
+  }};
+  assert.equal(createProtectedStorage(options).getItem('blood-note-v1'),'{"records":[]}');
+  assert.equal(opens,0);assert.equal(cleans,0);
+  raw=null;
+  assert.equal(createProtectedStorage(options).getItem('blood-note-v1'),'{"records":[]}');
+  assert.equal(opens,1);assert.equal(cleans,1);assert.equal(keys.size,0);
+});

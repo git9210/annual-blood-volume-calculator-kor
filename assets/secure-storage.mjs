@@ -6,10 +6,12 @@ const unpack=text=>{
     Object.keys(data.values).some(key=>!KEYS.includes(key)||typeof data.values[key]!=='string'))throw Error('암호화 저장 내용이 올바르지 않습니다.');
   return data.values;
 };
-export function createProtectedStorage({bridge,legacyStorage,validateRecords=()=>{}}){
+export function createProtectedStorage(options){
+  const {bridge,validateRecords=()=>{}}=options;
   if(!bridge?.readSecureData||!bridge?.writeSecureData)throw Error('암호화 저장 기능을 사용할 수 없습니다.');
   const loaded=checkReply(bridge.readSecureData());
   let values=loaded.data===null?{}:unpack(loaded.data);
+  const legacyStorage=loaded.data===null||bridge.needsLegacyWebStorage?.()!==false?options.legacyStorage:null;
   const save=next=>checkReply(bridge.writeSecureData(JSON.stringify({version:1,values:next})));
   if(loaded.data===null){
     // Do not delete old data unless encrypted writing AND read-back have both succeeded.
@@ -22,7 +24,7 @@ export function createProtectedStorage({bridge,legacyStorage,validateRecords=()=
     }
   }else if(values['blood-note-v1'])validateRecords(values['blood-note-v1']);
   // A restart after interrupted cleanup always prefers the verified encrypted copy.
-  if(loaded.data!==null||Object.keys(values).length){
+  if(legacyStorage&&(loaded.data!==null||Object.keys(values).length)){
     for(const key of KEYS)legacyStorage.removeItem(key);
     bridge.clearLegacyStorage?.();
   }
