@@ -16,7 +16,7 @@ for version in ("baseline", "candidate"):
 
 header = "| Screen and metric | Previous | Update | Change |"
 lines = ["### Signed APK comparison", "", "Android 35, same WebView, 203 donations. "
-         "Medians of four launches per version in A-B-B-A order after a warm-up. Combined PSS includes the app and its WebView renderer.", "",
+         "Medians of four fresh fixtures per version in B-A-A-B-A-B-B-A order after warming both binaries. Combined PSS includes the app and its WebView renderer.", "",
          header, "|---|---:|---:|---:|"]
 regressions = []
 missing_totals = []

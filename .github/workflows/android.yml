@@ -1,18 +1,18 @@
-name: Public Android APK
+name: Compare Published APKs
 on:
   push:
-    branches: [main]
+    branches: ['qa/v4.5.8-release-memory']
   workflow_dispatch:
 
 permissions:
   contents: read
 concurrency:
-  group: public-android-main
+  group: qa-published-458
   cancel-in-progress: true
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/qa/v4.5.8-release-memory'
     runs-on: ubuntu-latest
     timeout-minutes: 32
     steps:
@@ -24,20 +24,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Run web and native regression tests
-        run: |
-          node --test tests/*.test.mjs
-          node tests/android-shell-smoke.mjs
-          python3 tests/run-java-tests.py
-          python3 tests/run-certificate-password-tests.py
-          python3 tests/run-red-connect-tests.py
-          python3 tests/run-update-lifecycle-tests.py
       - name: Install Android SDK components
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"'
-      - name: Build and sign with the existing release key
+      - name: Fetch published APKs and verify SHA-256
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://github.com/git9210/annual-blood-volume-calculator-kor/releases/download
+          curl -fLsS --retry 3 "$base/v4.5.7/Annual-Blood-Volume-Calculator-4.5.7-Small.apk" -o "$RUNNER_TEMP/baseline.apk"
+          curl -fLsS --retry 3 "$base/v4.5.8/Annual-Blood-Volume-Calculator-4.5.8-Small.apk" -o "$RUNNER_TEMP/candidate.apk"
+          cd "$RUNNER_TEMP"
+          echo '648b667b2ca80d97ad72cc1543a93216f86712bb31c869025696da042415e3ea  baseline.apk' | sha256sum --check
+          echo '7cdc0b13bcea3d0bb879db0edd6ddf9f47b1510163f6584440227a8783f62676  candidate.apk' | sha256sum --check
+      - name: Sign temporary on-device test harness
         env:
           BLOOD_RELEASE_SIGNING: ${{ secrets.BLOOD_RELEASE_SIGNING }}
         shell: bash
@@ -61,20 +60,7 @@ jobs:
           (stage / "password.txt").write_text(signer["password"] + "\n", encoding="utf-8")
           PY
           unset BLOOD_RELEASE_SIGNING
-          python3 build.py
-          # Use the actual published reference, including its original signing and packaging.
-          mkdir -p "$RUNNER_TEMP/previous-apk"
-          old_apk="$RUNNER_TEMP/previous-apk/Annual-Blood-Volume-Calculator-4.5.7-Small.apk"
-          curl --fail --location --silent --show-error --retry 3 \
-            "https://github.com/git9210/annual-blood-volume-calculator-kor/releases/download/v4.5.7/Annual-Blood-Volume-Calculator-4.5.7-Small.apk" -o "$old_apk"
-          echo "648b667b2ca80d97ad72cc1543a93216f86712bb31c869025696da042415e3ea  $old_apk" | sha256sum --check
-          mkdir -p dist
-          apk_name="$(python3 -c 'import json; print(json.load(open("build-info.json"))["apk"])')"
-          mv "../$apk_name" "dist/$apk_name"
           sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$sdk_tools/apksigner" verify --verbose --print-certs "dist/$apk_name" | tee "$stage/certificate.txt"
-          test "$(stat -c '%s' "dist/$apk_name")" -lt "$(stat -c '%s' "$old_apk")"
-          grep -Fx 'Signer #1 certificate SHA-256 digest: b997cbdad47454e939a2c2e8a7ad671674451e15163f19b3ecb63bad278a1f66' "$stage/certificate.txt"
           bash tools/build_release_check.sh "$stage"
           "$sdk_tools/apksigner" sign --ks "$stage/release.jks" --ks-key-alias blood-note --ks-pass "file:$stage/password.txt" --v4-signing-enabled false --out "$RUNNER_TEMP/release-check.apk" "$stage/release-check-aligned.apk"
       - name: Enable emulator acceleration
@@ -82,7 +68,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Verify signed APK update, calendar, and resizing on Android
+      - name: Compare published binaries with identical fresh fixtures
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -92,61 +78,3 @@ jobs:
           emulator-options: -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none
           disable-animations: true
           script: bash tools/device_test.sh
-      - name: Package and verify the public source snapshot
-        run: |
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-          from zipfile import ZipFile, ZIP_DEFLATED
-          from tools.verify_release import public_source_files, verify
-
-          root = Path.cwd()
-          info_file = root / "build-info.json"
-          info = json.loads(info_file.read_text())
-          info["device_tested"] = True
-          info_file.write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n")
-          apk = root / "dist" / info["apk"]
-          version = info["version"]
-          source = root / "dist" / f"Annual-Blood-Volume-Calculator-{version}-GitHub-Source.zip"
-          with ZipFile(source, "w", compression=ZIP_DEFLATED) as archive:
-              for path in public_source_files(root):
-                  archive.write(path, Path("annual-blood-volume-calculator") / path.relative_to(root))
-          print(json.dumps(verify(root, apk, source), indent=2))
-          PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Annual-Blood-Volume-Calculator-Release
-          path: |
-            dist/*.apk
-            dist/*.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
-  release:
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Annual-Blood-Volume-Calculator-Release
-          path: dist
-      - name: Publish verified APK and source to this public repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          packages=(dist/*-Small.apk)
-          apk="${packages[0]}"
-          name="${apk##*/}"
-          version="${name#Annual-Blood-Volume-Calculator-}"
-          version="${version%-Small.apk}"
-          tag="v$version"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists."
-          else
-            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "헌혈 기록을 한 번만 검증하고, 페이지와 필터를 바꿀 때 기록 목록만 갱신합니다. 숨긴 화면에서는 자정 타이머를 중지하고, 기존 아이콘은 같은 픽셀의 무손실 WebP로 압축했습니다. v4.5.7 정식 APK와 업데이트 설치·화면 크기 변경·메모리·응답 시간을 비교했습니다."
-          fi

@@ -1,59 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
-log_device_failure() {
-  local status=$?
-  if [[ "$status" -ne 0 ]]; then
-    adb logcat -d -v brief -s 'AndroidRuntime:E' 'chromium:I' 'TestRunner:I' 'ActivityManager:I' | tail -120 || true
-  fi
-  return "$status"
-}
-trap log_device_failure EXIT
-old_apks=("$RUNNER_TEMP"/previous-apk/Annual-Blood-Volume-Calculator-*-Small.apk)
-packages=(dist/*.apk)
-apk="${packages[0]}"
-name="${apk##*/}"
-version="${name#Annual-Blood-Volume-Calculator-}"
-version="${version%-Small.apk}"
 adb install "$RUNNER_TEMP/release-check.apk"
-
-seed_baseline() {
-  adb install "${old_apks[0]}"
-  adb shell am instrument -w -e version seed kr.bloodnote.verify/.ReleaseSmokeTest | tee "$RUNNER_TEMP/release-seed.txt"
-  grep -F 'seeded=true' "$RUNNER_TEMP/release-seed.txt"
+run_sample() {
+  local ver="$1" number="$2" runner=kr.bloodnote.verify/.ReleaseSmokeTest
+  if adb shell pm path kr.bloodnote.app | grep -q '^package:'; then adb uninstall kr.bloodnote.app; fi
+  adb install "$RUNNER_TEMP/$ver.apk"
+  # Identical clean installation, synthetic user actions and warm launch for each sample.
+  adb shell am instrument -w -e version seed "$runner" | tee "$RUNNER_TEMP/seed.txt"
+  grep -Fq 'seeded=true' "$RUNNER_TEMP/seed.txt"
+  adb shell am instrument -w -e version "$ver" -e warmOnly true "$runner" | tee "$RUNNER_TEMP/warm.txt"
+  grep -Fq 'warmLaunch=true' "$RUNNER_TEMP/warm.txt"
+  adb shell am instrument -w -e version "$ver" -e profileOnly true "$runner" | tee "$RUNNER_TEMP/ram-$ver-$number.txt"
+  grep -Fq 'optimizedWebSmokePassed=true' "$RUNNER_TEMP/ram-$ver-$number.txt"
 }
-smoke() {
-  local report="$RUNNER_TEMP/release-$1.txt"
-  adb shell am instrument -w -e version "$1" kr.bloodnote.verify/.ReleaseSmokeTest | tee "$report"
-  grep -F 'optimizedWebSmokePassed=true' "$report"
-}
-profile() {
-  local report="$RUNNER_TEMP/ram-$1-$2.txt"
-  adb shell am instrument -w -e version "$1" -e warmOnly true kr.bloodnote.verify/.ReleaseSmokeTest | tee "$RUNNER_TEMP/warm.txt"
-  grep -F 'warmLaunch=true' "$RUNNER_TEMP/warm.txt"
-  adb shell am instrument -w -e version "$1" -e profileOnly true kr.bloodnote.verify/.ReleaseSmokeTest | tee "$report"
-  grep -F 'optimizedWebSmokePassed=true' "$report"
-}
-# ABBA order limits drift while testing the same stored records after a real update.
-seed_baseline
-profile baseline warm
-profile baseline 1
-adb install -r "$apk"
-profile candidate 1
-profile candidate 2
-adb uninstall kr.bloodnote.app
-seed_baseline
-profile baseline 2
-profile baseline 3
-adb install -r "$apk"
-profile candidate 3
-profile candidate 4
-adb uninstall kr.bloodnote.app
-seed_baseline
-profile baseline 4
-adb install -r "$apk"
-adb shell dumpsys package kr.bloodnote.app | grep -F "versionName=$version"
-smoke candidate
-adb shell am start -W -n kr.bloodnote.app/kr.bloodnote.app.MainActivity | tee "$RUNNER_TEMP/launch.txt"
-grep -F 'Status: ok' "$RUNNER_TEMP/launch.txt"
-adb shell pidof kr.bloodnote.app
+# Warm both APKs; reverse the release run's first measured version to check ordering effects.
+run_sample baseline warm
+run_sample candidate warm
+run_sample candidate 1
+run_sample baseline 1
+run_sample baseline 2
+run_sample candidate 2
+run_sample baseline 3
+run_sample candidate 3
+run_sample candidate 4
+run_sample baseline 4
 python3 tools/compare_release_memory.py "$RUNNER_TEMP"
