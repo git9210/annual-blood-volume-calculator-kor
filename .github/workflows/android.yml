@@ -62,33 +62,18 @@ jobs:
           PY
           unset BLOOD_RELEASE_SIGNING
           python3 build.py
-          baseline=07e7cad80eb533585b902f902aa3e1c11eaa17ae
-          if ! git cat-file -e "$baseline^{commit}"; then
-            git fetch --depth=1 origin "$baseline"
-          fi
-          mkdir -p "$RUNNER_TEMP/comparison-source" "$RUNNER_TEMP/previous-apk"
-          git archive "$baseline" | tar -xf - -C "$RUNNER_TEMP/comparison-source"
-          python3 "$RUNNER_TEMP/comparison-source/build.py"
-          mv "$RUNNER_TEMP/Annual-Blood-Volume-Calculator-4.5.6-Small.apk" "$RUNNER_TEMP/previous-apk/"
-          # Check against the runtime content of the original signed standalone v4.5.6 APK.
-          python3 - "$RUNNER_TEMP/previous-apk/Annual-Blood-Volume-Calculator-4.5.6-Small.apk" <<'PYBASE'
-          import hashlib
-          import sys
-          from zipfile import ZipFile
-          with ZipFile(sys.argv[1]) as apk:
-              names = sorted(name for name in apk.namelist() if name.startswith("assets/") or name.startswith("classes") or name == "AndroidManifest.xml")
-              digest = hashlib.sha256()
-              for name in names:
-                  digest.update(name.encode("utf-8") + b"\x00" + hashlib.sha256(apk.read(name)).digest())
-              if digest.hexdigest() != "3ff467e8d4aa85fccdb271f280960e74aadb986fd4a4adce4fc72e772205f650":
-                  raise SystemExit("Rebuilt comparison APK does not match the v4.5.6 runtime payload")
-              print("Verified v4.5.6 runtime payload")
-          PYBASE
+          # Use the actual published reference, including its original signing and packaging.
+          mkdir -p "$RUNNER_TEMP/previous-apk"
+          old_apk="$RUNNER_TEMP/previous-apk/Annual-Blood-Volume-Calculator-4.5.7-Small.apk"
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://github.com/git9210/annual-blood-volume-calculator-kor/releases/download/v4.5.7/Annual-Blood-Volume-Calculator-4.5.7-Small.apk" -o "$old_apk"
+          echo "648b667b2ca80d97ad72cc1543a93216f86712bb31c869025696da042415e3ea  $old_apk" | sha256sum --check
           mkdir -p dist
           apk_name="$(python3 -c 'import json; print(json.load(open("build-info.json"))["apk"])')"
           mv "../$apk_name" "dist/$apk_name"
           sdk_tools="$ANDROID_HOME/build-tools/36.0.0"
           "$sdk_tools/apksigner" verify --verbose --print-certs "dist/$apk_name" | tee "$stage/certificate.txt"
+          test "$(stat -c '%s' "dist/$apk_name")" -lt "$(stat -c '%s' "$old_apk")"
           grep -Fx 'Signer #1 certificate SHA-256 digest: b997cbdad47454e939a2c2e8a7ad671674451e15163f19b3ecb63bad278a1f66' "$stage/certificate.txt"
           bash tools/build_release_check.sh "$stage"
           "$sdk_tools/apksigner" sign --ks "$stage/release.jks" --ks-key-alias blood-note --ks-pass "file:$stage/password.txt" --v4-signing-enabled false --out "$RUNNER_TEMP/release-check.apk" "$stage/release-check-aligned.apk"
@@ -163,5 +148,5 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists."
           else
-            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "설정에서 예시로 둘러보기 버튼과 예시 체험 기능을 제거했습니다. 암호화 이전이 끝난 웹 저장소를 매번 다시 여는 동작을 줄였습니다."
+            gh release create "$tag" "$apk" dist/*-GitHub-Source.zip --target "$GITHUB_SHA" --title "헌혈 계산기 $tag" --notes "헌혈 기록을 한 번만 검증하고, 페이지와 필터를 바꿀 때 기록 목록만 갱신합니다. 숨긴 화면에서는 자정 타이머를 중지하고, 기존 아이콘은 같은 픽셀의 무손실 WebP로 압축했습니다. v4.5.7 정식 APK와 업데이트 설치·화면 크기 변경·메모리·응답 시간을 비교했습니다."
           fi

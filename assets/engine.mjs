@@ -18,25 +18,48 @@ export function migrateLegacyTypes(raw){
   // Never guess which existing mixed records used to be platelet donations.
   return {...raw,rules:raw.rules?{...raw.rules,volumes:settings(raw.rules.volumes,DEFAULT_RULES.volumes),waits:settings(raw.rules.waits,DEFAULT_RULES.waits)}:raw.rules};
 }
-export function validDate(s){if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+'T00:00:00Z');return !Number.isNaN(d.valueOf())&&d.toISOString().slice(0,10)===s;}
+const ISO_DAY=/^\d{4}-\d{2}-\d{2}$/;
+export function validDate(s){
+  if(typeof s!=='string'||s.length!==10||!ISO_DAY.test(s))return false;
+  const m=Number(s.slice(5,7)),d=Number(s.slice(8));
+  if(m<1||m>12||d<1||d>31)return false;
+  if(d<=28)return true;
+  if(m===2){const y=Number(s.slice(0,4));return d===29&&y%4===0&&(y%100!==0||y%400===0);}
+  return d<=30||(m!==4&&m!==6&&m!==9&&m!==11);
+}
 // Calculation dates must be ISO, never locale-formatted display strings.
 // Korea uses UTC+09:00; this also works with older WebView locale data, offline.
 export function today(){return new Date(Date.now()+9*60*60*1000).toISOString().slice(0,10);}
 // Completed-history summaries use calendar years/months, independent of
 // rolling-volume rules, display filters and future plans. No totals are stored.
 export const VOLUNTEER_START='2010-07-01',VOLUNTEER_HOURS_PER_DONATION=4;
-export function donationHistorySummary(records,currentDate=today()){
-  if(!validDate(currentDate))throw Error('집계 기준일을 확인해 주세요.');
-  const empty=()=>({counts:{whole:0,plasma:0,platelet:0,mixed:0},count:0,hours:0});
-  const emptyYear=()=>({...empty(),months:Array.from({length:12},empty)});
-  const total=empty(),byYear={},currentYear=Number(currentDate.slice(0,4));let firstYear=currentYear;
+const emptyPeriod=()=>({counts:{whole:0,plasma:0,platelet:0,mixed:0},count:0,hours:0});
+const emptyYear=()=>({...emptyPeriod(),months:Array.from({length:12},emptyPeriod)});
+const countedDonation=(record,date)=>record&&validDate(record.date)&&record.date>='1900-01-01'&&record.date<='2199-12-31'&&record.date<=date&&Object.hasOwn(TYPES,record.type);
+function addToPeriod(period,type,hours){period.counts[type]++;period.count++;period.hours+=hours;}
+function checkSummaryDate(date){if(!validDate(date))throw Error('집계 기준일을 확인해 주세요.');}
+// The records page needs just two hour totals and four type counts.
+export function donationTotals(records,currentDate=today()){
+  checkSummaryDate(currentDate);
+  const total=emptyPeriod(),yearStart=currentDate.slice(0,4)+'-01-01';let yearHours=0;
   for(const record of records){
-    if(!record||!validDate(record.date)||record.date<'1900-01-01'||record.date>'2199-12-31'||record.date>currentDate||!Object.hasOwn(TYPES,record.type))continue;
+    if(!countedDonation(record,currentDate))continue;
+    const hours=record.date>=VOLUNTEER_START?VOLUNTEER_HOURS_PER_DONATION:0;
+    addToPeriod(total,record.type,hours);
+    if(record.date>=yearStart)yearHours+=hours;
+  }
+  return {total,yearHours};
+}
+export function donationHistorySummary(records,currentDate=today()){
+  checkSummaryDate(currentDate);
+  const total=emptyPeriod(),byYear={},currentYear=Number(currentDate.slice(0,4));let firstYear=currentYear;
+  for(const record of records){
+    if(!countedDonation(record,currentDate))continue;
     const year=Number(record.date.slice(0,4)),month=Number(record.date.slice(5,7))-1;
     firstYear=Math.min(firstYear,year);
     const annual=byYear[year]??(byYear[year]=emptyYear());
     const hours=record.date>=VOLUNTEER_START?VOLUNTEER_HOURS_PER_DONATION:0;
-    for(const period of [total,annual,annual.months[month]]){period.counts[record.type]++;period.count++;period.hours+=hours;}
+    addToPeriod(total,record.type,hours);addToPeriod(annual,record.type,hours);addToPeriod(annual.months[month],record.type,hours);
   }
   const years=Array.from({length:currentYear-firstYear+1},(_,i)=>String(currentYear-i));
   for(const year of years)byYear[year]??=emptyYear();

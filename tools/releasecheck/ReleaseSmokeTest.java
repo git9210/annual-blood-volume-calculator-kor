@@ -110,13 +110,25 @@ public final class ReleaseSmokeTest extends Instrumentation {
             sampleMemory(result, "records");
             js(web, "document.querySelector('#settings-toggle').click()");
             expectJs(web, "document.querySelectorAll('#certificate-donation-guide a').length===5");
-            if ("candidate".equals(mode)) {
-                expectJs(web, "!document.querySelector('[data-action=demo],#demo-banner')"
-                    + "&& !document.querySelector('#app').textContent.includes('예시로 둘러보기')");
-            } else {
-                expectJs(web, "document.querySelector('[data-action=demo]')");
-            }
+            expectJs(web, "!document.querySelector('[data-action=demo],#demo-banner')"
+                + "&& !document.querySelector('#app').textContent.includes('예시로 둘러보기')");
             sampleMemory(result, "settings");
+            if (profileOnly || "candidate".equals(mode)) {
+                js(web, "document.querySelector('nav [data-page=records]').click()");
+                String browse = js(web, "(()=>{const root=document.querySelector('#screen-widgets'), card=root.querySelector('[data-layout-id=volunteer]'),"
+                    + "total=root.querySelector('[data-record-total]').textContent, t=[];"
+                    + "for(let i=0;i<12;i++){const start=performance.now(),f=document.querySelector('#record-filter');"
+                    + "f.value=i%2?'all':'mixed';f.dispatchEvent(new Event('change',{bubbles:true}));"
+                    + "document.querySelector('[data-action=records-next]').click();"
+                    + "const table=document.querySelector('.record-table');if(!table||table.rows.length<2||table.offsetHeight<1)return -1;"
+                    + "t.push(performance.now()-start);}"
+                    + "if(total!==document.querySelector('[data-record-total]').textContent)return -2;"
+                    + ("candidate".equals(mode) ? "if(card!==document.querySelector('[data-layout-id=volunteer]'))return -3;" : "")
+                    + "return t.slice(2).sort((a,b)=>a-b).slice(4,6).reduce((a,b)=>a+b,0)/2;})()");
+                double elapsed = Double.parseDouble(browse);
+                if (!(elapsed > 0 && Double.isFinite(elapsed))) throw new AssertionError("Record browsing failed: " + browse);
+                result.putString("recordBrowseMedianMs", browse);
+            }
             result.putString("optimizedWebSmokePassed", "true");
             result.putString("mode", mode);
             status = Activity.RESULT_OK;

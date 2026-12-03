@@ -20,12 +20,12 @@ lines = ["### Signed APK comparison", "", "Android 35, same WebView, 203 donatio
          header, "|---|---:|---:|---:|"]
 regressions = []
 missing_totals = []
-for scene in ("dashboard", "settings", "simulatorIdle", "simulator", "records", "calendarTap"):
-    timing = scene == "calendarTap"
+for scene in ("dashboard", "settings", "simulatorIdle", "simulator", "records", "calendarTap", "recordBrowse"):
+    timing = scene in ("calendarTap", "recordBrowse")
     for suffix in (("MedianMs",) if timing else ("HostKiB", "RendererKiB", "TotalKiB")):
         key = scene + suffix
         if not all(key in run for runs in samples.values() for run in runs):
-            if suffix == "TotalKiB":
+            if suffix == "TotalKiB" or timing:
                 missing_totals.append(key)
             lines.append(f"| {key} | unavailable | unavailable | — |")
             continue
@@ -44,6 +44,6 @@ if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
         print(table, file=summary)
 if missing_totals:
-    sys.exit("Missing renderer measurements: " + ", ".join(missing_totals))
+    sys.exit("Missing required measurements: " + ", ".join(missing_totals))
 if regressions:
     sys.exit("Investigate before releasing: " + ", ".join(regressions))

@@ -101,3 +101,16 @@ test('자정·앱 복귀·다시 보기에 날짜만 갱신하여 버튼 전환,
     assert.equal(h.requests(),0);
   }
 });
+
+
+test('A hidden app cancels the midnight timer and catches up on return without touching records',()=>{
+  const h=harness(),before=h.read();
+  const midnightCount=()=>[...h.timers.values()].filter(timer=>timer.fn===h.window.bloodNoteRefreshDay).length;
+  assert.equal(midnightCount(),1);
+  h.run("document.visibilityState='hidden'");h.events['document:visibilitychange']();
+  const hiddenHTML=h.html();h.date('2026-10-19');h.window.bloodNoteRefreshDay();
+  assert.equal(midnightCount(),0);assert.equal(h.html(),hiddenHTML);
+  h.run("document.visibilityState='visible'");h.events['document:visibilitychange']();
+  assert.equal(midnightCount(),1);assert.notEqual(h.html(),hiddenHTML);
+  assert.deepEqual(h.read(),before);assert.equal(h.requests(),0);
+});
